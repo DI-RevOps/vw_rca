@@ -5,6 +5,10 @@
 #   vw-rca-cube/scripts/rotate-bq-key.sh <ssh-user> --check <key.json>
 #   # test the key from inside Cube, back up the old key, install the new one, restart, verify, roll back on failure:
 #   vw-rca-cube/scripts/rotate-bq-key.sh <ssh-user> <key.json>
+#   # everything up to and including the BigQuery test from inside Cube, then stop (changes nothing on the server):
+#   vw-rca-cube/scripts/rotate-bq-key.sh <ssh-user> --dry-run <key.json>
+#   # skip the typed y/N confirmation:
+#   vw-rca-cube/scripts/rotate-bq-key.sh <ssh-user> --yes <key.json>
 #
 # Where the key lives: BigQuery is reached only by the Cube container (CUBEJS_DB_BQ_KEY_FILE, a single file bind-mounted
 # into the container). Convex, Vercel and the analytics engine never see it: they read BigQuery through Cube.
@@ -19,10 +23,18 @@
 # Afterwards: delete the OLD key in Google Cloud (IAM > Service accounts > Keys) once you are happy, and never commit the key file.
 set -euo pipefail
 
-usage="usage: rotate-bq-key.sh <ssh-user> [--check] <key.json>"
+usage="usage: rotate-bq-key.sh <ssh-user> [--check | --dry-run] [--yes] <key.json>"
 SSH_USER="${1:?$usage}"; shift
-CHECK=
-if [ "${1:-}" = "--check" ]; then CHECK=1; shift; fi
+CHECK=; DRY=; YES=
+while [ $# -gt 1 ]; do
+  case "$1" in
+    --check) CHECK=1 ;;      # local checks only
+    --dry-run) DRY=1 ;;      # also find the container and test the key from inside Cube, then stop before changing anything
+    --yes) YES=1 ;;          # do not ask for the typed confirmation (for runs driven by a script or assistant)
+    *) die_usage=1; echo "$usage" >&2; exit 2 ;;
+  esac
+  shift
+done
 KEY="${1:?$usage}"
 
 HOST=10.6.2.34
@@ -75,7 +87,20 @@ SHARED="$(rsh "docker ps -q | xargs -r docker inspect -f '{{.Name}} {{range .Mou
 echo "    container   : $CONTAINER"
 echo "    key file    : $SRC (mounted at $KEY_DEST)"
 echo "    query project: ${BQ_PROJECT:-unknown}   dataset: ${BQ_DATASET:-unknown}"
+# Only the containers in the production Cube's own compose project are restarted. Others that mount the same file are reported and
+# left running: they pick up the new key the next time they restart.
+LABEL='{{index .Config.Labels "com.docker.compose.project"}}'
+PROJECT_LABEL="$(rsh "docker inspect -f '$LABEL' $CONTAINER")"
+RESTART_SET=""; OTHERS=""
+for c in $SHARED; do
+  p="$(rsh "docker inspect -f '$LABEL' $c")"
+  if [ -n "$PROJECT_LABEL" ] && [ "$p" = "$PROJECT_LABEL" ]; then RESTART_SET="$RESTART_SET $c"; else OTHERS="$OTHERS $c"; fi
+done
+RESTART_SET="${RESTART_SET# }"; OTHERS="${OTHERS# }"
+[ -n "$RESTART_SET" ] || RESTART_SET="$CONTAINER"
 echo "    containers using this key file: $(printf '%s ' $SHARED)"
+echo "    will be restarted             : $RESTART_SET"
+[ -z "$OTHERS" ] || echo "    share the file, NOT restarted : $OTHERS (they use the new key the next time they restart)"
 [ "$KEY_PROJECT" = "${BQ_PROJECT:-$KEY_PROJECT}" ] || echo "    note: the key belongs to project $KEY_PROJECT while Cube queries project $BQ_PROJECT (fine if the account has access to it)"
 rsh "curl -sf -o /dev/null http://localhost:$PORT/readyz" || die "Cube on $HOST:$PORT is not healthy right now; not touching its key"
 
@@ -92,18 +117,29 @@ const bq = new BigQuery({ projectId, keyFilename: '/tmp/bqkey-test.json' });
   const [one] = await bq.query({ query: 'SELECT 1 AS ok' });
   if (!one.length) throw new Error('SELECT 1 returned nothing');
   console.log('    query as the new key works (project ' + projectId + ')');
-  if (dsName) {
-    const [meta] = await bq.dataset(dsName, { projectId: dsProject }).table('customer_rfm_segmented_orders').getMetadata();
-    console.log('    can read ' + dsProject + '.' + dsName + '.customer_rfm_segmented_orders (' + meta.numRows + ' rows)');
+  // Every table the Cube model reads (cube/model-vibrant/cubes/*.yml), so a key that reads some but not all is caught before the swap.
+  const tables = [[dsName || 'business_intelligence', 'customer_rfm_segmented_orders_bq'], [dsName || 'business_intelligence', 'customers_bq'],
+    [dsName || 'business_intelligence', 'fact_orders_tests_enriched_bq'], [dsName || 'business_intelligence', 'bq_customer_journey_final'],
+    [dsName || 'business_intelligence', 'bi_hubspot_contacts'], ['commission', 'summary']];
+  let bad = 0;
+  for (const [ds, t] of tables) {
+    try {
+      const [meta] = await bq.dataset(ds, { projectId: dsProject }).table(t).getMetadata();
+      console.log('    can read ' + ds + '.' + t + ' (' + meta.numRows + ' rows)');
+    } catch (e) { bad++; console.log('    CANNOT read ' + ds + '.' + t + ': ' + (e.message || e)); }
   }
+  if (bad) throw new Error(bad + ' of ' + tables.length + ' tables the Cube model reads are not readable with this key');
 })().catch(e => { console.error('    FAILED: ' + (e.message || e)); process.exit(1); });
 JS
-)" || { rsh "rm -f /tmp/bqkey.$TS; docker exec $CONTAINER rm -f /tmp/bqkey-test.json" || true; die "the new key does not work from inside Cube (see above); nothing was changed"; }
+)" || { printf '%s\n' "$TEST"; rsh "rm -f /tmp/bqkey.$TS; docker exec $CONTAINER rm -f /tmp/bqkey-test.json" || true; die "the new key does not work from inside Cube (see above); nothing was changed"; }
 rsh "docker exec $CONTAINER rm -f /tmp/bqkey-test.json" || true
 printf '%s\n' "$TEST"
 
-read -rp "    Replace $SRC on $HOST with this key and restart: $(printf '%s ' $SHARED)? [y/N] " a
-[ "$a" = y ] || { rsh "rm -f /tmp/bqkey.$TS" || true; die "stopped; nothing was changed"; }
+if [ -n "$DRY" ]; then rsh "rm -f /tmp/bqkey.$TS" || true; echo; echo "Dry run: the new key works from inside Cube. Nothing was changed on the server."; exit 0; fi
+if [ -z "$YES" ]; then
+  read -rp "    Replace $SRC on $HOST with this key and restart: $RESTART_SET? [y/N] " a
+  [ "$a" = y ] || { rsh "rm -f /tmp/bqkey.$TS" || true; die "stopped; nothing was changed"; }
+fi
 
 # ---------------------------------------------------------------------------------------------------------
 BACKUP_DIR="$(dirname "$SRC")/bq-key-backups"
@@ -111,17 +147,17 @@ step "4. Backing up the old key to $BACKUP_DIR/$TS.json and installing the new o
 rsh "mkdir -p $BACKUP_DIR && chmod 700 $BACKUP_DIR && cp -p $SRC $BACKUP_DIR/$TS.json && chmod 600 $BACKUP_DIR/$TS.json"
 # Write into the existing file (not a new file) so its owner, mode and the bind-mount inode stay as they were.
 rsh "cat /tmp/bqkey.$TS > $SRC && rm -f /tmp/bqkey.$TS"
-ROLLBACK="ssh $SSH_USER@$HOST 'cat $BACKUP_DIR/$TS.json > $SRC && docker restart $(printf '%s ' $SHARED)'"
+ROLLBACK="ssh $SSH_USER@$HOST 'cat $BACKUP_DIR/$TS.json > $SRC && docker restart $RESTART_SET'"
 echo "    installed. Undo: $ROLLBACK"
 
 # ---------------------------------------------------------------------------------------------------------
 restore() {
   step "$1: restoring the old key"
-  rsh "cat $BACKUP_DIR/$TS.json > $SRC && docker restart $(printf '%s ' $SHARED) >/dev/null"
+  rsh "cat $BACKUP_DIR/$TS.json > $SRC && docker restart $RESTART_SET >/dev/null"
   die "rolled back to the old key. Logs: ssh $SSH_USER@$HOST 'docker logs --since 5m $CONTAINER'"
 }
-step "5. Restarting $(printf '%s ' $SHARED) (Cube is unavailable for ~10-30 s)"
-rsh "docker restart $(printf '%s ' $SHARED) >/dev/null"
+step "5. Restarting $RESTART_SET (Cube is unavailable for ~10-30 s)"
+rsh "docker restart $RESTART_SET >/dev/null"
 ok=
 for _ in $(seq 1 60); do
   if rsh "curl -sf -o /dev/null http://localhost:$PORT/readyz"; then ok=1; break; fi
