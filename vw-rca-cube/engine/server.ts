@@ -32,7 +32,7 @@ import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { ConvexHttpClient } from "convex/browser";
 import { Host, loadExport } from "./host";
-import { cubeStats } from "../analytics/cube";
+import { cubeStats, setCubeQueueTimeout } from "../analytics/cube";
 import { singleFlightShared } from "../analytics/singleflight";
 import { prewarm, restoreDrillCache, saveDrillCache, type WarmState } from "./prewarm";
 import { verifyPassword } from "../analytics/password";
@@ -469,6 +469,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 if (process.argv[1]?.endsWith("server.ts")) {
+  setCubeQueueTimeout(60_000); // this process answers people; the builder child (own process) keeps waiting as long as it needs
   if (fs.existsSync(path.join(SNAP, "meta.json")) || fs.existsSync(SNAP)) {
     current = await loadSnapshot(SNAP);
     console.log(`snapshot loaded (dataThrough ${current.dataThrough})`);

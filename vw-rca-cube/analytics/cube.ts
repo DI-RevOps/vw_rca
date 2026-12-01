@@ -57,8 +57,12 @@ const MAX_INFLIGHT = 8;
 let inflight = 0;
 const waiting: Array<() => void> = [];
 
-/** A query that waits longer than this for a free slot gives up, so a stampede fails fast instead of queueing for minutes. */
-const QUEUE_TIMEOUT_MS = 60_000;
+/**
+ * How long a query may wait for a free slot before giving up (0 = wait as long as it takes). The web-facing engine sets this so a
+ * stampede fails fast instead of queueing for minutes; batch jobs (the snapshot builder) never set it, because they queue by design.
+ */
+let queueTimeoutMs = 0;
+export const setCubeQueueTimeout = (ms: number) => { queueTimeoutMs = ms; };
 const stats = { queries: 0, slotWaitMs: 0 };
 /** Counters for /health and the load test: Cube queries actually sent, slots in use and waiting. */
 export const cubeStats = () => ({ ...stats, inflight, waiting: waiting.length });
@@ -71,16 +75,16 @@ async function acquire(): Promise<void> {
   const t0 = Date.now();
   await new Promise<void>((resolve, reject) => {
     const turn = () => {
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       resolve();
     };
-    const timer = setTimeout(() => {
+    const timer = queueTimeoutMs <= 0 ? undefined : setTimeout(() => {
       const i = waiting.indexOf(turn);
       if (i >= 0) waiting.splice(i, 1);
       const err = new Error("The data source is busy right now. Try again in a minute.");
       (err as { fatal?: boolean }).fatal = true;
       reject(err);
-    }, QUEUE_TIMEOUT_MS);
+    }, queueTimeoutMs);
     waiting.push(turn);
   });
   stats.slotWaitMs += Date.now() - t0;
