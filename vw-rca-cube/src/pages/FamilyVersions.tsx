@@ -83,7 +83,8 @@ function colorOf(b: VersionBase, name: string): string {
   return "var(--vw-gray-30)";
 }
 
-export function VersionPanel({ b }: { b: VersionBase }) {
+export function VersionPanel({ b, lean = false }: { b: VersionBase; lean?: boolean }) {
+  const fs = lean ? 12 : 10;
   // One label row per start above the bars, so two starts close together never overlap.
   const rows = Math.max(1, b.events.length);
   const W = 560, L = 40, R = 10, T = 8 + 13 * rows, B = 24, H = 172 + T;
@@ -99,9 +100,9 @@ export function VersionPanel({ b }: { b: VersionBase }) {
   const every = Math.max(1, Math.ceil(ws.length / 8));
   const shown = (name: string) => b.events.find(e => e.name === name)?.label ?? (name === b.base ? "original" : name);
   return (
-    <div className="fv">
+    <div className={`fv${lean ? " fv-lean" : ""}`}>
       <div className="fv-head">
-        <div className="fv-title">By test version: orders per week</div>
+        <div className="fv-title">{lean ? "Orders per week by version" : "By test version: orders per week"}</div>
         <div className="fv-legend">
           {order.map(n => (
             <span key={n}><i style={{ background: colorOf(b, n) }} />{n}</span>
@@ -112,7 +113,7 @@ export function VersionPanel({ b }: { b: VersionBase }) {
         {[0, 0.5, 1].map(f => (
           <g key={f}>
             <line x1={L} x2={W - R} y1={y(max * f)} y2={y(max * f)} stroke="var(--vw-gray-10)" strokeWidth={1} />
-            <text x={L - 6} y={y(max * f) + 4} textAnchor="end" fontSize={10} fill="var(--text-tertiary)">{Math.round(max * f)}</text>
+            <text x={L - 6} y={y(max * f) + 4} textAnchor="end" fontSize={fs} fill="var(--text-tertiary)">{Math.round(max * f)}</text>
           </g>
         ))}
         {ws.map((w, i) => {
@@ -130,7 +131,7 @@ export function VersionPanel({ b }: { b: VersionBase }) {
                   </rect>
                 );
               })}
-              {i % every === 0 ? <text x={x(i) + bw / 2} y={H - 8} textAnchor="middle" fontSize={10} fill="var(--text-tertiary)">{day(w.week)}</text> : null}
+              {i % every === 0 ? <text x={x(i) + bw / 2} y={H - 8} textAnchor="middle" fontSize={fs} fill="var(--text-tertiary)">{day(w.week)}</text> : null}
             </g>
           );
         })}
@@ -142,26 +143,30 @@ export function VersionPanel({ b }: { b: VersionBase }) {
           return (
             <g key={e.name}>
               <line x1={fx} x2={fx} y1={4 + 13 * k} y2={H - B} stroke="var(--text-primary)" strokeWidth={1} strokeDasharray="3 3" />
-              <text x={fx > W - 160 ? fx - 4 : fx + 4} y={13 + 13 * k} fontSize={10} fill="var(--text-primary)" textAnchor={fx > W - 160 ? "end" : "start"}>
+              <text x={fx > W - 160 ? fx - 4 : fx + 4} y={13 + 13 * k} fontSize={fs} fontWeight={lean ? 600 : 400} fill="var(--text-primary)" textAnchor={fx > W - 160 ? "end" : "start"}>
                 {`${shown(e.name)} ${e.kind === "relaunch" ? "relaunch" : e.kind === "variant" ? "added" : "launch"} ${day(e.start)}`}
               </text>
             </g>
           );
         })}
       </svg>
-      <ul className="fv-lines">
-        {b.events.map(e => (
-          <li key={e.name}>
-            <b className={`fv-k fv-k-${e.kind}`}>{e.kind === "relaunch" ? "Relaunch" : e.kind === "variant" ? "New version" : "New"}</b> {eventLine(e)}
-            {e.preOrders > 0 ? ` ${e.preOrders} order${e.preOrders === 1 ? "" : "s"} dated before the official start are left out.` : ""}
-          </li>
-        ))}
-      </ul>
-      <div className="fv-note">
-        Versions come from the raw test name, which keeps "2.0" or "Male"; the family adds them up. Orders here are orders holding that test
-        version. Season-free reading: the family's orders per 100 company orders, holiday weeks not scored, 3 full weeks needed. Recent weeks
-        can still rise as late orders post; the faded bar is the open week.
-      </div>
+      {lean ? null : (
+        <>
+          <ul className="fv-lines">
+            {b.events.map(e => (
+              <li key={e.name}>
+                <b className={`fv-k fv-k-${e.kind}`}>{e.kind === "relaunch" ? "Relaunch" : e.kind === "variant" ? "New version" : "New"}</b> {eventLine(e)}
+                {e.preOrders > 0 ? ` ${e.preOrders} order${e.preOrders === 1 ? "" : "s"} dated before the official start are left out.` : ""}
+              </li>
+            ))}
+          </ul>
+          <div className="fv-note">
+            Versions come from the raw test name, which keeps "2.0" or "Male"; the family adds them up. Orders here are orders holding that test
+            version. Season-free reading: the family's orders per 100 company orders, holiday weeks not scored, 3 full weeks needed. Recent weeks
+            can still rise as late orders post; the faded bar is the open week.
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -219,6 +224,37 @@ export function familyStatus(family: string, v: V): { tone: Tone; word: string; 
 }
 
 const TONE_COLOR: Record<Tone, string> = { ahead: "var(--vw-success)", on: "var(--vw-blue)", behind: "var(--vw-error)", early: "var(--text-tertiary)" };
+
+/** The few numbers leadership reads, big and bold: what a start did to the family, and what it has earned. */
+export function KeyFacts({ family, v }: { family: string; v: V }) {
+  const out: Array<{ big: string; label: string; tone?: Tone }> = [];
+  const e = v.byFamily.get(family)?.events.find(x => ageDays(x.start, v.asOf) <= 120);
+  const l = v.launches.get(family);
+  if (e) {
+    const r = e.read;
+    if (r.lift !== null && r.read !== "no-history") out.push({ big: pct(r.lift), label: `orders vs before ${e.kind === "relaunch" ? "the relaunch" : e.kind === "variant" ? "the new version" : "launch"}`, tone: r.lift >= 0 ? "ahead" : "behind" });
+    if (e.kind === "variant") out.push({ big: `${Math.round(e.share * 100)}%`, label: `of the family's orders are ${e.label}` });
+    out.push(r.read === "too-early" ? { big: `${r.scored} of 3`, label: "full weeks before it can be rated" } : { big: r.read === "grew" ? "Grew" : r.read === "fell" ? "Fell" : "Flat", label: "the family since", tone: r.read === "grew" ? "ahead" : r.read === "fell" ? "behind" : "on" });
+    out.push({ big: String(e.orders), label: `orders since ${day(e.start)}` });
+  }
+  if (l && l.revenue) out.push({ big: K(l.revenue), label: "revenue so far" });
+  if (l && l.runRate !== null) out.push({ big: `${K(l.runRate)}/wk`, label: "revenue a week now" });
+  if (!out.length) {
+    const h = v.health.get(family);
+    if (h) out.push({ big: pct(h.vsMedian), label: "last 2 weeks vs its usual level", tone: h.status === "ahead" ? "ahead" : h.status === "behind" ? "behind" : "on" });
+  }
+  if (!out.length) return null;
+  return (
+    <div className="fv-facts">
+      {out.map(f => (
+        <div key={f.label} className="fv-fact">
+          <b style={f.tone ? { color: TONE_COLOR[f.tone] } : undefined}>{f.big}</b>
+          <span>{f.label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 /** Just the pill, for the headline of a family's chart. */
 export function StatusPill({ family, v }: { family: string; v: V }) {

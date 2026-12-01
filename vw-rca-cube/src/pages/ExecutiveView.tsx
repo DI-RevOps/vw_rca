@@ -7,7 +7,7 @@ import { isFzFamily } from "@/lib/fzAgenda";
 import { cellDelta, ExecClinicList, type ExecSel, MiniMeter, ProviderRetentionFunnel, useExecScorecard, usePillarStatus } from "./RepView";
 import { overviewTourAvailable, startOverviewTour } from "@/lib/usertour";
 import { MomentumTile } from "./MomentumTile";
-import { familyMarkers, familyStatus, StatusPill, statusSentence, tileMark, useVersions, VersionPanel, versionBadge, type VersionBase } from "./FamilyVersions";
+import { familyMarkers, KeyFacts, StatusPill, statusSentence, tileMark, useVersions, VersionPanel, versionBadge, type VersionBase } from "./FamilyVersions";
 import "./exec.css";
 
 /** The slice of a bridge period this view reads. */
@@ -369,7 +369,6 @@ function TrendDialog({ family, teamLead, onClose, ver }: { family: string; teamL
   const overlays = withTop.map((w, n) => ({ ...w, ...WITH_STYLE[n], ys: grain === "week" ? w.wOrd : w.mOrd })).filter(w => shown.includes(w.family));
   const total = s ? s.wOrd.reduce((t, n) => t + n, 0) : 0;
   const lastFull = [...ys.keys()].reverse().find(i => !bk[i]?.partial);
-  const st = familyStatus(family, ver);
   const sentence = statusSentence(family, ver);
   const marks = familyMarkers(family, ver);
 
@@ -474,14 +473,9 @@ function TrendDialog({ family, teamLead, onClose, ver }: { family: string; teamL
           </svg>
         )}
         <details className="fv-more">
-          <summary>Details: {versions ? "by test version, " : ""}how this is judged</summary>
-          {st?.lines.length ? <div className="fv-status-t" style={{ marginTop: 8 }}>{st.lines.map((t, i) => <div key={i}>{t}</div>)}</div> : null}
-          {versions ? <VersionPanel b={versions} /> : null}
-          <div className="fv-note">
-            Hollow dots are partial periods (the first or the current one) and are not joined to the line. An order with several families
-            counts under each. "Ordered with" counts this year's orders that held both; only Zoomer families are listed. Recent weeks can
-            still rise as late orders post.
-          </div>
+          <summary title="Versions come from the raw test name. Rated season-free: orders per 100 company orders, holiday weeks not scored, 3 full weeks needed. Hollow dots are partial periods. An order with several families counts under each. Recent weeks can still rise as late orders post.">Key numbers{versions ? " and versions" : ""}</summary>
+          <KeyFacts family={family} v={ver} />
+          {versions ? <VersionPanel b={versions} lean /> : null}
         </details>
       </div>
     </div>
