@@ -229,16 +229,13 @@ const TONE_COLOR: Record<Tone, string> = { ahead: "var(--vw-success)", on: "var(
 export function KeyFacts({ family, v }: { family: string; v: V }) {
   const out: Array<{ big: string; label: string; tone?: Tone }> = [];
   const e = v.byFamily.get(family)?.events.find(x => ageDays(x.start, v.asOf) <= 120);
-  const l = v.launches.get(family);
   if (e) {
     const r = e.read;
-    if (r.lift !== null && r.read !== "no-history") out.push({ big: pct(r.lift), label: `orders vs before ${e.kind === "relaunch" ? "the relaunch" : e.kind === "variant" ? "the new version" : "launch"}`, tone: r.lift >= 0 ? "ahead" : "behind" });
+    if (r.lift !== null && r.read !== "no-history") out.push({ big: pct(r.lift), label: `more orders than before ${e.kind === "relaunch" ? "the relaunch" : e.kind === "variant" ? "the new version" : "launch"} (same-size company)`, tone: r.lift >= 0 ? "ahead" : "behind" });
     if (e.kind === "variant") out.push({ big: `${Math.round(e.share * 100)}%`, label: `of the family's orders are ${e.label}` });
-    out.push(r.read === "too-early" ? { big: `${r.scored} of 3`, label: "full weeks before it can be rated" } : { big: r.read === "grew" ? "Grew" : r.read === "fell" ? "Fell" : "Flat", label: "the family since", tone: r.read === "grew" ? "ahead" : r.read === "fell" ? "behind" : "on" });
+    out.push(r.read === "too-early" ? { big: `${r.scored} of 3`, label: "full weeks counted; rated at 3" } : { big: r.read === "grew" ? "Grew" : r.read === "fell" ? "Fell" : "Flat", label: "the family since", tone: r.read === "grew" ? "ahead" : r.read === "fell" ? "behind" : "on" });
     out.push({ big: String(e.orders), label: `orders since ${day(e.start)}` });
   }
-  if (l && l.revenue) out.push({ big: K(l.revenue), label: "revenue so far" });
-  if (l && l.runRate !== null) out.push({ big: `${K(l.runRate)}/wk`, label: "revenue a week now" });
   if (!out.length) {
     const h = v.health.get(family);
     if (h) out.push({ big: pct(h.vsMedian), label: "last 2 weeks vs its usual level", tone: h.status === "ahead" ? "ahead" : h.status === "behind" ? "behind" : "on" });
@@ -273,7 +270,7 @@ export function statusSentence(family: string, v: V): string | null {
   const lift = e && e.read.lift !== null && e.read.read !== "no-history" ? e.read.lift : null;
   if (l && l.status !== "mature" && l.status !== "no-band") {
     const what = `${l.relaunch ? "Relaunched" : "Launched"} ${day(l.launch)}`;
-    const pace = l.runRate !== null ? ` ${K(l.runRate)} a week now.` : "";
+    const pace = "";
     if (l.status === "too-early") return `${what}, ${l.daysLive} days ago${lift !== null ? `: ${pct(lift)} vs before so far` : ""}. Rated after 3 full weeks.${pace}`;
     const b = l.lastScored ? (l.relaunch && l.ownRange ? l.ownRange : l.band[l.lastScored.n - 1]) : null;
     const vs = b && l.lastScored && b.median > 0 ? `: ${pct(l.lastScored.attach / b.median - 1)} vs ${l.relaunch ? "its level before the relaunch" : "earlier launches at the same age"}` : "";
