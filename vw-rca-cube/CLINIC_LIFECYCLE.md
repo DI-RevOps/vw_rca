@@ -336,6 +336,12 @@ Proposal with the data behind it: "Proposal: one definition of Top 20% clinics" 
   (`healthOf`: the last 2 full non-holiday weeks of orders per 100 company orders against its own 13 weeks before; 8 scored weeks and 50
   orders needed). A blinking dot marks a new or relaunched product (last 60 days); a red "behind trend" tag marks an established family
   below its range. It is a comparison with earlier launches and with the family's own range, not a statistical forecast.
+- **Family dialog for leadership (2026-11-30):** title and dates; a bold headline (orders this year, last full week or month) with the
+  status pill; one plain sentence (`statusSentence`); **Ordered with**: the two Zoomer families most often on the same orders this year
+  (`familyTrend.withTop`, share = orders holding both ÷ the family's orders; Non Zoomer and Unmapped left out). Each chip adds a dashed
+  "orders with both" line to the chart. One weekly / monthly chart with launch, relaunch and new-version dates marked on it. The by-version
+  bars, the full status lines and the method notes sit in a collapsed Details section. No Cube change: the pairs come from the per-order
+  family list `familyTrend` already pulls.
 - **This year (BigQuery, data through Nov 24):** Nutrient Baseline 2.0 relaunch Nov 9 (old version ~21 a week, then 49 and 32: +104% on
   attach so far, too early to rate); Foundation Zoomer 2.0 relaunch Sep 28 (a clean swap, flat, +7%); Foundation Zoomer Male and Foundation
   Baseline Male variants Nov 9 (Foundation Zoomer total flat: Male took 35% of its orders); Gut Zoomer New York new Aug 24 (~20 a week).

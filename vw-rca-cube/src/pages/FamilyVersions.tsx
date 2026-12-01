@@ -220,14 +220,53 @@ export function familyStatus(family: string, v: V): { tone: Tone; word: string; 
 
 const TONE_COLOR: Record<Tone, string> = { ahead: "var(--vw-success)", on: "var(--vw-blue)", behind: "var(--vw-error)", early: "var(--text-tertiary)" };
 
-/** Status pill and its lines, for the top of a family's chart. */
-export function StatusBlock({ family, v }: { family: string; v: V }) {
+/** Just the pill, for the headline of a family's chart. */
+export function StatusPill({ family, v }: { family: string; v: V }) {
   const st = familyStatus(family, v);
   if (!st) return null;
-  return (
-    <div className="fv-status">
-      <span className="fv-pill" style={{ color: TONE_COLOR[st.tone], borderColor: TONE_COLOR[st.tone] }}>{st.word}</span>
-      <div className="fv-status-t">{st.lines.map((t, i) => <div key={i}>{t}</div>)}</div>
-    </div>
-  );
+  return <span className="fv-pill" style={{ color: TONE_COLOR[st.tone], borderColor: TONE_COLOR[st.tone] }}>{st.word}</span>;
 }
+
+/**
+ * One plain sentence under the pill, for leadership: what happened and how it compares, with the method left to the Details section
+ * (`familyStatus` lines). Same sources and order as `familyStatus`.
+ */
+export function statusSentence(family: string, v: V): string | null {
+  const l = v.launches.get(family);
+  const e = v.byFamily.get(family)?.events.find(x => ageDays(x.start, v.asOf) <= 120);
+  const lift = e && e.read.lift !== null && e.read.read !== "no-history" ? e.read.lift : null;
+  if (l && l.status !== "mature" && l.status !== "no-band") {
+    const what = `${l.relaunch ? "Relaunched" : "Launched"} ${day(l.launch)}`;
+    const pace = l.runRate !== null ? ` ${K(l.runRate)} a week now.` : "";
+    if (l.status === "too-early") return `${what}, ${l.daysLive} days ago${lift !== null ? `: ${pct(lift)} vs before so far` : ""}. Rated after 3 full weeks.${pace}`;
+    const b = l.lastScored ? (l.relaunch && l.ownRange ? l.ownRange : l.band[l.lastScored.n - 1]) : null;
+    const vs = b && l.lastScored && b.median > 0 ? `: ${pct(l.lastScored.attach / b.median - 1)} vs ${l.relaunch ? "its level before the relaunch" : "earlier launches at the same age"}` : "";
+    return `${what}${vs}.${pace}`;
+  }
+  if (e) {
+    const what = e.kind === "relaunch" ? `${e.label} relaunched ${day(e.start)}` : e.kind === "variant" ? `${e.label} version added ${day(e.start)} (${Math.round(e.share * 100)}% of the family's orders since)` : `Launched ${day(e.start)}`;
+    const r = e.read;
+    if (r.read === "no-history") return `${what}. No earlier history to compare with.`;
+    if (r.read === "too-early") return `${what}${lift !== null ? `: ${pct(lift)} vs before so far` : ""}. Too early to call (${r.scored} of 3 full weeks).`;
+    if (r.read === "flat") return `${what}: the family is flat (${pct(lift ?? 0)} vs before)${e.kind === "variant" ? "; the new version mostly split existing orders" : ""}.`;
+    return `${what}: the family ${r.read === "grew" ? "grew" : "fell"} ${pct(lift ?? 0)} vs before.`;
+  }
+  const h = v.health.get(family);
+  if (!h) return null;
+  const where = h.status === "behind" ? "below its normal range" : h.status === "ahead" ? "above its normal range" : "within its normal range";
+  return `Last 2 full weeks: ${pct(h.vsMedian)} vs its usual level, ${where}.`;
+}
+
+/** Launch, relaunch and new-version dates to draw on the family's chart, oldest first. */
+export function familyMarkers(family: string, v: V): Array<{ date: string; label: string }> {
+  const out = new Map<string, { date: string; label: string }>();
+  const b = v.byFamily.get(family);
+  for (const e of b?.events ?? []) {
+    const label = e.kind === "relaunch" ? `${e.label} relaunch` : e.kind === "variant" ? `+ ${e.label}` : "Launch";
+    out.set(`${e.start}|${label}`, { date: e.start, label: `${label} ${day(e.start)}` });
+  }
+  const l = v.launches.get(family);
+  if (l && ![...out.values()].some(m => m.date === l.launch)) out.set(`${l.launch}|t`, { date: l.launch, label: `${l.relaunch ? "Relaunch" : "Launch"} ${day(l.launch)}` });
+  return [...out.values()].sort((a, c) => (a.date < c.date ? -1 : 1));
+}
+

@@ -20,3 +20,18 @@
 @keyframes fv-blink { 0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(0, 68, 230, 0.5); } 50% { opacity: 0.35; box-shadow: 0 0 0 5px rgba(0, 68, 230, 0); } }
 .fv-behind { display: inline-block; margin-left: 6px; padding: 0 6px; font-size: 10px; font-weight: 600; line-height: 16px; border-radius: 999px; color: var(--vw-error); border: 1px solid var(--vw-error); white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .fv-blink { animation: none; } }
+/* A family's chart dialog: headline, one sentence, "ordered with" chips, folded details. */
+:root { --fv-with-1: rgb(194, 88, 10); --fv-with-2: rgb(22, 135, 122); }
+.fv-headline { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
+.fv-headline b { font-size: 18px; font-weight: 600; color: var(--text-primary); }
+.fv-sentence { margin-top: 4px; font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
+.fv-with { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 10px; }
+.fv-with-k { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-tertiary); }
+.fv-chip { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--vw-gray-20); background: var(--vw-white); color: var(--text-primary); cursor: pointer; }
+.fv-chip i { display: inline-block; width: 16px; border-top-width: 2px; }
+.fv-chip:hover { border-color: var(--vw-gray-40); }
+.fv-chip.is-on { border-color: var(--text-primary); background: var(--vw-gray-05); font-weight: 600; }
+.fv-chip:focus-visible { outline: 2px solid var(--vw-blue); outline-offset: 2px; }
+.fv-more { margin-top: 10px; border-top: 1px solid var(--vw-gray-10); padding-top: 8px; }
+.fv-more summary { cursor: pointer; font-size: 12px; color: var(--text-secondary); }
+.fv-more .fv { border-top: 0; margin-top: 8px; padding-top: 0; }
