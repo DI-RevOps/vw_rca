@@ -32,6 +32,9 @@ import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { ConvexHttpClient } from "convex/browser";
 import { Host, loadExport } from "./host";
+import { cubeStats } from "../analytics/cube";
+import { singleFlightShared } from "../analytics/singleflight";
+import { prewarm, restoreDrillCache, saveDrillCache, type WarmState } from "./prewarm";
 import { verifyPassword } from "../analytics/password";
 import { checkJira } from "../analytics/jira";
 import { CamDenied, guardCamCall } from "./camGuard";
@@ -61,6 +64,17 @@ const SNAP = path.join(DATA_DIR, "snapshot");
 type Loaded = { host: Host; builtAt: number; dataThrough: string | null; rows: Record<string, number>; total?: number };
 let current: Loaded | null = null;
 let building: { startedAt: number; done: Promise<void> } | null = null;
+const warm: WarmState = { running: false, steps: [] };
+const CACHE_FILE = () => path.join(path.dirname(SNAP), "drill-cache.json");
+/** Warm the cache for the snapshot now being served (fire and forget), then save it so a restart keeps it. */
+function warmCurrent() {
+  const snap = current;
+  if (!snap || process.env.DISABLE_PREWARM === "1") return;
+  void prewarm(snap.host, warm).then(() => {
+    if (current === snap) saveDrillCache(snap.host, snap.builtAt, CACHE_FILE());
+  });
+}
+
 let lastBuild: { ok: boolean; at: number; secs?: number; error?: string } | null = null;
 
 // ---- Convex bridge (app state: rep sessions) ------------------------------------------
@@ -178,6 +192,7 @@ async function doRebuild(): Promise<void> {
     if (fs.existsSync(SNAP)) fs.renameSync(SNAP, SNAP + ".old");
     fs.renameSync(SNAP + ".new", SNAP);
     current = next;
+    warmCurrent();
     lastBuild = { ok: true, at: Date.now(), secs };
     fs.rmSync(SNAP + ".old", { recursive: true, force: true });
   } catch (e) {
@@ -341,6 +356,7 @@ const server = http.createServer(async (req, res) => {
         snapshot: current && (admin ? { builtAt: current.builtAt, dataThrough: current.dataThrough, rows: current.rows } : { builtAt: current.builtAt, dataThrough: current.dataThrough }),
         building: building && { startedAt: building.startedAt },
         lastBuild: lastBuild && (admin ? lastBuild : { ok: lastBuild.ok, at: lastBuild.at }),
+        ...(admin ? { cube: { ...cubeStats(), shared: singleFlightShared() }, warm } : {}),
       });
     }
     // Credential check for "Raise a question" -> Jira: who the token is, whether the project and issue type exist. Creates nothing.
@@ -455,6 +471,11 @@ if (process.argv[1]?.endsWith("server.ts")) {
   if (fs.existsSync(path.join(SNAP, "meta.json")) || fs.existsSync(SNAP)) {
     current = await loadSnapshot(SNAP);
     console.log(`snapshot loaded (dataThrough ${current.dataThrough})`);
+    const back = restoreDrillCache(current.host, current.builtAt, CACHE_FILE());
+    if (back) console.log(`drill cache restored (${back} entries)`);
+    warmCurrent();
+    // Save what users have filled in since, every 5 minutes, so a restart does not lose it.
+    setInterval(() => { if (current && !warm.running) saveDrillCache(current.host, current.builtAt, CACHE_FILE()); }, 300_000).unref();
   } else {
     console.log("no snapshot yet; POST /admin/rebuild to build one");
   }

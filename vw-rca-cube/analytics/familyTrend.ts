@@ -105,12 +105,11 @@ export function buildTrend(
   return { start, end, weeks, months, series, withTop };
 }
 
-export const familyTrend = gatedAction({
-  args: { teamLead: v.optional(v.string()) },
-  handler: async (ctx, args): Promise<FamilyTrend> => {
+/** The trend for one team lead ("" = company), read from the drill cache or built from Cube. Also called by the engine's pre-warm. */
+export async function trendFor(ctx: any, teamLead?: string): Promise<FamilyTrend> {
     const end = day(Date.now());
     const start = `${end.slice(0, 4)}-01-01`;
-    const lead = args.teamLead && !isCompanyLead(args.teamLead) ? args.teamLead : "";
+    const lead = teamLead && !isCompanyLead(teamLead) ? teamLead : "";
     const key = (viewerCfgKey(ctx) ?? "") + `ftrend2|${end}|${lead}`;
     const hit: string | null = await ctx.runQuery(internal.ingest.getCache, { key });
     if (hit) return JSON.parse(hit);
@@ -131,5 +130,9 @@ export const familyTrend = gatedAction({
     const result = buildTrend(data, start, end);
     await ctx.runMutation(internal.ingest.putCache, { key, payload: JSON.stringify(result) });
     return result;
-  },
+}
+
+export const familyTrend = gatedAction({
+  args: { teamLead: v.optional(v.string()) },
+  handler: async (ctx, args): Promise<FamilyTrend> => trendFor(ctx, args.teamLead),
 });

@@ -11,6 +11,8 @@
  * legacy DAX keys (`customer_rfm_segmented_orders[order_date]`, `[rev]`) so the
  * downstream aggregation code is unchanged from the Power BI version.
  */
+import { singleFlight } from "./singleflight";
+
 declare const process: { env: Record<string, string | undefined> };
 
 export type CubeFilter = {
@@ -55,12 +57,33 @@ const MAX_INFLIGHT = 8;
 let inflight = 0;
 const waiting: Array<() => void> = [];
 
+/** A query that waits longer than this for a free slot gives up, so a stampede fails fast instead of queueing for minutes. */
+const QUEUE_TIMEOUT_MS = 60_000;
+const stats = { queries: 0, slotWaitMs: 0 };
+/** Counters for /health and the load test: Cube queries actually sent, slots in use and waiting. */
+export const cubeStats = () => ({ ...stats, inflight, waiting: waiting.length });
+
 async function acquire(): Promise<void> {
   if (inflight < MAX_INFLIGHT) {
     inflight += 1;
     return;
   }
-  await new Promise<void>(resolve => waiting.push(resolve));
+  const t0 = Date.now();
+  await new Promise<void>((resolve, reject) => {
+    const turn = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      const i = waiting.indexOf(turn);
+      if (i >= 0) waiting.splice(i, 1);
+      const err = new Error("The data source is busy right now. Try again in a minute.");
+      (err as { fatal?: boolean }).fatal = true;
+      reject(err);
+    }, QUEUE_TIMEOUT_MS);
+    waiting.push(turn);
+  });
+  stats.slotWaitMs += Date.now() - t0;
   inflight += 1;
 }
 
@@ -117,6 +140,7 @@ const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const SLOW_CUBE_MS = 5_000;
 async function loadOnce(query: CubeQuery): Promise<Row[]> {
   const t0 = Date.now();
+  stats.queries += 1;
   const rows = await loadOnceInner(query);
   const ms = Date.now() - t0;
   if (ms >= SLOW_CUBE_MS) {
@@ -128,12 +152,18 @@ async function loadOnce(query: CubeQuery): Promise<Row[]> {
 async function loadOnceInner(query: CubeQuery): Promise<Row[]> {
   const deadline = Date.now() + 120_000;
   for (;;) {
-    const res = await fetch(`${baseUrl()}/cubejs-api/v1/load`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: await token() },
-      body: JSON.stringify({ query: { timezone: "UTC", ...query } }),
-      signal: AbortSignal.timeout(60_000),
-    });
+    let res: Response;
+    try {
+      res = await fetch(`${baseUrl()}/cubejs-api/v1/load`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: await token() },
+        body: JSON.stringify({ query: { timezone: "UTC", ...query } }),
+        signal: AbortSignal.timeout(60_000),
+      });
+    } catch (e) {
+      if ((e as Error)?.name === "TimeoutError") (e as { timeout?: boolean }).timeout = true;
+      throw e;
+    }
     const text = await res.text();
     let json: { error?: string; data?: Row[] };
     try {
@@ -142,7 +172,7 @@ async function loadOnceInner(query: CubeQuery): Promise<Row[]> {
       throw new Error(`Cube HTTP ${res.status}: ${text.slice(0, 300)}`);
     }
     if (json.error === "Continue wait") {
-      if (Date.now() > deadline) throw new Error("Cube timed out (Continue wait)");
+      if (Date.now() > deadline) throw Object.assign(new Error("Cube timed out (Continue wait)"), { timeout: true });
       await sleep(500);
       continue;
     }
@@ -164,14 +194,24 @@ async function loadRetry(query: CubeQuery): Promise<Row[]> {
     } catch (e) {
       lastErr = e;
       if ((e as { fatal?: boolean }).fatal) throw e;
+      // A query that already ran out its 60-120 s window gets one more try, not two: Cube keeps building it, so the second
+      // call usually finds it done, and a third would only keep a slot busy for minutes.
+      if ((e as { timeout?: boolean }).timeout && attempt >= 1) throw e;
       await sleep(1000 * (attempt + 1));
     }
   }
   throw lastErr;
 }
 
-/** Runs a Cube query and returns every row (pages past the row cap). */
+/**
+ * Runs a Cube query and returns every row (pages past the row cap). Identical queries in flight at the same time share one
+ * run (single-flight), so a crowd opening the same page asks Cube once.
+ */
 export async function load(query: CubeQuery): Promise<Row[]> {
+  return (await singleFlight(JSON.stringify(query), () => loadAll(query))).slice();
+}
+
+async function loadAll(query: CubeQuery): Promise<Row[]> {
   const fetchPage = async (offset: number) => {
     await acquire();
     try {
