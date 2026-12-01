@@ -363,10 +363,17 @@ function TrendDialog({ family, teamLead, onClose, ver }: { family: string; teamL
   }, [onClose]);
 
   const s = data?.series[family];
-  const bk = data ? (grain === "week" ? data.weeks : data.months) : [];
-  const ys = s ? (grain === "week" ? s.wOrd : s.mOrd) : [];
+  const bkAll = data ? (grain === "week" ? data.weeks : data.months) : [];
+  const ysAll = s ? (grain === "week" ? s.wOrd : s.mOrd) : [];
+  // The chart starts where the family started: its official launch date for a new product, else its first week or month with orders.
+  const launch = ver.byFamily.get(family)?.events.find(e => e.kind === "new")?.start ?? (() => { const l = ver.launches.get(family); return l && !l.relaunch ? l.launch : null; })();
+  const firstOrd = ysAll.findIndex(v => v > 0);
+  const firstLaunch = launch ? bkAll.reduce((k, b, j) => (b.k <= launch ? j : k), -1) : -1;
+  const i0 = Math.max(0, firstOrd, firstLaunch);
+  const bk = bkAll.slice(i0);
+  const ys = ysAll.slice(i0);
   const withTop = data?.withTop?.[family] ?? [];
-  const overlays = withTop.map((w, n) => ({ ...w, ...WITH_STYLE[n], ys: grain === "week" ? w.wOrd : w.mOrd })).filter(w => shown.includes(w.family));
+  const overlays = withTop.map((w, n) => ({ ...w, ...WITH_STYLE[n], ys: (grain === "week" ? w.wOrd : w.mOrd).slice(i0) })).filter(w => shown.includes(w.family));
   const total = s ? s.wOrd.reduce((t, n) => t + n, 0) : 0;
   const lastFull = [...ys.keys()].reverse().find(i => !bk[i]?.partial);
   const sentence = statusSentence(family, ver);
@@ -397,12 +404,12 @@ function TrendDialog({ family, teamLead, onClose, ver }: { family: string; teamL
         <div className="ev-modal-head">
           <div>
             <div className="ev-sectitle">{family}</div>
-            <div className="ev-secsub" style={{ marginTop: 2 }}>{data ? `${shortDate(data.start)} – ${shortDate(data.end)}` : "Loading"}</div>
+            <div className="ev-secsub" style={{ marginTop: 2 }}>{data ? `${shortDate(launch ?? bk[0]?.start ?? data.start)} – ${shortDate(data.end)}${i0 > 0 ? ", from when it started selling" : ""}` : "Loading"}</div>
           </div>
           <button type="button" className="ev-modal-x" onClick={onClose} aria-label="Close">×</button>
         </div>
         <div className="fv-headline">
-          <b>{data && s ? `${fmt(total)} orders this year${lastFull !== undefined ? ` · ${fmt(ys[lastFull])} last full ${grain}` : ""}` : " "}</b>
+          <b>{data && s ? `${fmt(total)} orders ${i0 > 0 ? "since it started" : "this year"}${lastFull !== undefined ? ` · ${fmt(ys[lastFull])} last full ${grain}` : ""}` : " "}</b>
           <StatusPill family={family} v={ver} />
         </div>
         {sentence ? <div className="fv-sentence">{sentence}</div> : null}
@@ -863,33 +870,56 @@ export function ExecutiveView({
           <>
             <div className="ev-sechead">
               <div style={{ fontSize: 15, fontWeight: 500 }}>Product families</div>
-              <div className="ev-secsub">Orders against the {refName}, by family. Click one for its weekly and monthly trend and whether it is ahead or behind; it also scopes the dials and scorecard to it. A blinking dot is a new or relaunched product; "behind trend" is a family below its own range.</div>
+              <div className="ev-secsub">Orders against the {refName}, by family. Grouped by what needs attention. Click one for its trend and whether it is ahead or behind. A blinking dot is a new or relaunched product; "behind trend" is a family below its own range.</div>
             </div>
-            <div className="ev-fams">
-              {sc.families.filter(x => !x.isNew).map(x => {
+            {(() => {
+              // Arranged by what needs attention: behind first (largest order gap first), then watch, then on or above goal.
+              const rows = sc.families.filter(x => !x.isNew).map(x => {
                 const toDate = baseOn ? x.baselineOrders : x.expectedOrders;
                 const shown = el ? toDate : toDate * sc.scale;
                 const g = toDate ? x.orders / toDate - 1 : null;
-                const pf = prevSc.families.find(y => y.family === x.family);
+                const mark = tileMark(x.family, ver);
+                const cls = g === null ? "none" : g < -0.05 || mark === "behind" ? "bad" : g < 0 ? "watch" : "good";
+                return { x, toDate, shown, g, cls, gap: toDate ? x.orders - (el ? toDate : shown) : 0 };
+              });
+              const groups = [
+                { k: "bad", title: "Needs attention", sub: "below the " + refName + " or behind its own trend, biggest gap first", cmp: (a: (typeof rows)[number], c: (typeof rows)[number]) => a.gap - c.gap },
+                { k: "watch", title: "Watch", sub: "slightly under the " + refName, cmp: (a: (typeof rows)[number], c: (typeof rows)[number]) => a.gap - c.gap },
+                { k: "good", title: "On track or ahead", sub: "at or above the " + refName + ", best first", cmp: (a: (typeof rows)[number], c: (typeof rows)[number]) => c.gap - a.gap },
+                { k: "none", title: "No " + refName + " to compare with", sub: "", cmp: (a: (typeof rows)[number], c: (typeof rows)[number]) => c.x.orders - a.x.orders },
+              ];
+              return groups.map(gr => {
+                const list = rows.filter(r => r.cls === gr.k).sort(gr.cmp);
+                if (!list.length) return null;
                 return (
-                  <Kpi
-                    key={x.family}
-                    tour={`ov-fam-${slug(x.family)}`}
-                    onClick={() => { setFam(x.family); setTrendFam(x.family); }}
-                    on={sc.scoped && sc.family === x.family}
-                    name={x.family}
-                    onChart={() => setTrendFam(x.family)}
-                    mark={tileMark(x.family, ver)}
-                    badge={versionBadge(ver.byFamily.get(x.family), ver.asOf)}
-                    value={`${int(x.orders)} orders`}
-                    sub={!toDate ? `no ${refName}` : el ? `${int(shown)} ${refName} · ${g === null ? "—" : `${g >= 0 ? "+" : "-"}${Math.abs(g * 100).toFixed(1)}%`} vs ${refName}` : `${int(shown)} ${refName} for the period · ${pct((x.orders / (shown || 1)) * 100)} reached`}
-                    color={g !== null && g < -0.05 ? BAD : undefined}
-                    dot={g === null ? "var(--vw-gray-10)" : g >= 0 ? GOOD : g > -0.05 ? WARN : BAD}
-                    trend={trendOf(x.orders / Math.max(1, sc.days), pf ? pf.orders / Math.max(1, prevSc.days) : null, true)}
-                  />
+                  <div key={gr.k} style={{ marginBottom: 14 }}>
+                    <div className="ev-secsub" style={{ margin: "4px 0 8px" }}><b style={{ color: "var(--text-primary)", fontSize: 14 }}>{gr.title} ({list.length})</b>{gr.sub ? ` · ${gr.sub}` : ""}</div>
+                    <div className="ev-fams">
+                      {list.map(({ x, toDate, shown, g }) => {
+                        const pf = prevSc.families.find(y => y.family === x.family);
+                        return (
+                          <Kpi
+                            key={x.family}
+                            tour={`ov-fam-${slug(x.family)}`}
+                            onClick={() => { setFam(x.family); setTrendFam(x.family); }}
+                            on={sc.scoped && sc.family === x.family}
+                            name={x.family}
+                            onChart={() => setTrendFam(x.family)}
+                            mark={tileMark(x.family, ver)}
+                            badge={versionBadge(ver.byFamily.get(x.family), ver.asOf)}
+                            value={`${int(x.orders)} orders`}
+                            sub={!toDate ? `no ${refName}` : el ? `${int(shown)} ${refName} · ${g === null ? "—" : `${g >= 0 ? "+" : "-"}${Math.abs(g * 100).toFixed(1)}%`} vs ${refName}` : `${int(shown)} ${refName} for the period · ${pct((x.orders / (shown || 1)) * 100)} reached`}
+                            color={g !== null && g < -0.05 ? BAD : undefined}
+                            dot={g === null ? "var(--vw-gray-10)" : g >= 0 ? GOOD : g > -0.05 ? WARN : BAD}
+                            trend={trendOf(x.orders / Math.max(1, sc.days), pf ? pf.orders / Math.max(1, prevSc.days) : null, true)}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
                 );
-              })}
-            </div>
+              });
+            })()}
             {trendFam ? <TrendDialog family={trendFam} teamLead={teamLead} ver={ver} onClose={() => setTrendFam(null)} /> : null}
             {sc.families.some(x => x.isNew) ? (
               <>
