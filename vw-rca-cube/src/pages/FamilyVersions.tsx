@@ -225,25 +225,43 @@ export function familyStatus(family: string, v: V): { tone: Tone; word: string; 
 
 const TONE_COLOR: Record<Tone, string> = { ahead: "var(--vw-success)", on: "var(--vw-blue)", behind: "var(--vw-error)", early: "var(--text-tertiary)" };
 
-/** The few numbers leadership reads, big and bold: what a start did to the family, and what it has earned. */
-export function KeyFacts({ family, v }: { family: string; v: V }) {
+const median = (xs: number[]) => { const a = [...xs].sort((x, y) => x - y); const n = a.length; return n ? (n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2) : 0; };
+
+/**
+ * The three numbers leadership reads: orders a week before, orders a week now, and the change. Plain weekly orders, full weeks only,
+ * the middle week of each side so one spike cannot move it. "Before" is the 8 full weeks ahead of the start (launch, relaunch or new
+ * version); a family with no recent start compares its last 4 full weeks with the 8 before those.
+ */
+export function weeklyFacts(family: string, v: V, weeks: Array<{ start: string; end: string; partial: boolean }>, orders: number[]): Array<{ big: string; label: string; tone?: Tone }> {
+  const full = weeks.map((w, i) => ({ ...w, n: orders[i] ?? 0 })).filter(w => !w.partial);
+  const ev = v.byFamily.get(family)?.events.find(x => ageDays(x.start, v.asOf) <= 120);
+  const l = v.launches.get(family);
+  const startDate = ev ? ev.start : l && l.status !== "mature" && l.status !== "no-band" ? l.launch : null;
+  let before: number[]; let since: number[]; let bLabel: string; let sLabel: string;
+  if (startDate) {
+    before = full.filter(w => w.end < startDate).slice(-8).map(w => w.n);
+    since = full.filter(w => w.start >= startDate).map(w => w.n);
+    bLabel = `orders a week before ${day(startDate)}`; sLabel = `orders a week since`;
+  } else {
+    since = full.slice(-4).map(w => w.n);
+    before = full.slice(-12, -4).map(w => w.n);
+    bLabel = "orders a week, usual level"; sLabel = "orders a week, last 4 weeks";
+  }
   const out: Array<{ big: string; label: string; tone?: Tone }> = [];
-  const e = v.byFamily.get(family)?.events.find(x => ageDays(x.start, v.asOf) <= 120);
-  if (e) {
-    const r = e.read;
-    if (r.lift !== null && r.read !== "no-history") out.push({ big: pct(r.lift), label: `more orders than before ${e.kind === "relaunch" ? "the relaunch" : e.kind === "variant" ? "the new version" : "launch"} (same-size company)`, tone: r.lift >= 0 ? "ahead" : "behind" });
-    if (e.kind === "variant") out.push({ big: `${Math.round(e.share * 100)}%`, label: `of the family's orders are ${e.label}` });
-    out.push(r.read === "too-early" ? { big: `${r.scored} of 3`, label: "full weeks counted; rated at 3" } : { big: r.read === "grew" ? "Grew" : r.read === "fell" ? "Fell" : "Flat", label: "the family since", tone: r.read === "grew" ? "ahead" : r.read === "fell" ? "behind" : "on" });
-    out.push({ big: String(e.orders), label: `orders since ${day(e.start)}` });
+  if (before.length >= 2) out.push({ big: String(Math.round(median(before))), label: bLabel });
+  if (since.length) out.push({ big: String(Math.round(median(since))), label: sLabel });
+  if (before.length >= 2 && since.length && median(before) > 0) {
+    const ch = median(since) / median(before) - 1;
+    out.push({ big: pct(ch), label: "change", tone: ch > 0.05 ? "ahead" : ch < -0.05 ? "behind" : "on" });
   }
-  if (!out.length) {
-    const h = v.health.get(family);
-    if (h) out.push({ big: pct(h.vsMedian), label: "last 2 weeks vs its usual level", tone: h.status === "ahead" ? "ahead" : h.status === "behind" ? "behind" : "on" });
-  }
-  if (!out.length) return null;
+  return out;
+}
+
+export function KeyFacts({ items }: { items: Array<{ big: string; label: string; tone?: Tone }> }) {
+  if (!items.length) return null;
   return (
     <div className="fv-facts">
-      {out.map(f => (
+      {items.map(f => (
         <div key={f.label} className="fv-fact">
           <b style={f.tone ? { color: TONE_COLOR[f.tone] } : undefined}>{f.big}</b>
           <span>{f.label}</span>
@@ -267,27 +285,26 @@ export function StatusPill({ family, v }: { family: string; v: V }) {
 export function statusSentence(family: string, v: V): string | null {
   const l = v.launches.get(family);
   const e = v.byFamily.get(family)?.events.find(x => ageDays(x.start, v.asOf) <= 120);
-  const lift = e && e.read.lift !== null && e.read.read !== "no-history" ? e.read.lift : null;
   if (l && l.status !== "mature" && l.status !== "no-band") {
     const what = `${l.relaunch ? "Relaunched" : "Launched"} ${day(l.launch)}`;
     const pace = "";
-    if (l.status === "too-early") return `${what}, ${l.daysLive} days ago${lift !== null ? `: ${pct(lift)} vs before so far` : ""}. Rated after 3 full weeks.${pace}`;
+    if (l.status === "too-early") return `${what}, ${l.daysLive} days ago.${pace}`;
     const b = l.lastScored ? (l.relaunch && l.ownRange ? l.ownRange : l.band[l.lastScored.n - 1]) : null;
-    const vs = b && l.lastScored && b.median > 0 ? `: ${pct(l.lastScored.attach / b.median - 1)} vs ${l.relaunch ? "its level before the relaunch" : "earlier launches at the same age"}` : "";
+    const vs = b && l.lastScored && b.median > 0 ? (l.lastScored.attach / b.median >= 1 ? ": ahead of " : ": behind ") + (l.relaunch ? "its level before the relaunch" : "earlier launches at the same age") : "";
     return `${what}${vs}.${pace}`;
   }
   if (e) {
     const what = e.kind === "relaunch" ? `${e.label} relaunched ${day(e.start)}` : e.kind === "variant" ? `${e.label} version added ${day(e.start)} (${Math.round(e.share * 100)}% of the family's orders since)` : `Launched ${day(e.start)}`;
     const r = e.read;
     if (r.read === "no-history") return `${what}. No earlier history to compare with.`;
-    if (r.read === "too-early") return `${what}${lift !== null ? `: ${pct(lift)} vs before so far` : ""}. Too early to call (${r.scored} of 3 full weeks).`;
-    if (r.read === "flat") return `${what}: the family is flat (${pct(lift ?? 0)} vs before)${e.kind === "variant" ? "; the new version mostly split existing orders" : ""}.`;
-    return `${what}: the family ${r.read === "grew" ? "grew" : "fell"} ${pct(lift ?? 0)} vs before.`;
+    if (r.read === "too-early") return `${what}.`;
+    if (r.read === "flat") return `${what}: the family is flat${e.kind === "variant" ? "; the new version mostly split existing orders" : ""}.`;
+    return `${what}: the family ${r.read === "grew" ? "grew" : "fell"}.`;
   }
   const h = v.health.get(family);
   if (!h) return null;
   const where = h.status === "behind" ? "below its normal range" : h.status === "ahead" ? "above its normal range" : "within its normal range";
-  return `Last 2 full weeks: ${pct(h.vsMedian)} vs its usual level, ${where}.`;
+  return `Last 2 full weeks: ${where}.`;
 }
 
 /** Launch, relaunch and new-version dates to draw on the family's chart, oldest first. */

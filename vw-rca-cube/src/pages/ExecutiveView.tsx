@@ -7,7 +7,7 @@ import { isFzFamily } from "@/lib/fzAgenda";
 import { cellDelta, ExecClinicList, type ExecSel, MiniMeter, ProviderRetentionFunnel, useExecScorecard, usePillarStatus } from "./RepView";
 import { overviewTourAvailable, startOverviewTour } from "@/lib/usertour";
 import { MomentumTile } from "./MomentumTile";
-import { familyMarkers, KeyFacts, StatusPill, statusSentence, tileMark, useVersions, VersionPanel, versionBadge, type VersionBase } from "./FamilyVersions";
+import { familyMarkers, KeyFacts, weeklyFacts, StatusPill, statusSentence, tileMark, useVersions, VersionPanel, versionBadge, type VersionBase } from "./FamilyVersions";
 import "./exec.css";
 
 /** The slice of a bridge period this view reads. */
@@ -480,8 +480,8 @@ function TrendDialog({ family, teamLead, onClose, ver }: { family: string; teamL
           </svg>
         )}
         <details className="fv-more">
-          <summary title="Versions come from the raw test name. Rated season-free: orders per 100 company orders, holiday weeks not scored, 3 full weeks needed. Hollow dots are partial periods. An order with several families counts under each. Recent weeks can still rise as late orders post.">Key numbers{versions ? " and versions" : ""}</summary>
-          <KeyFacts family={family} v={ver} />
+          <summary title="Weekly orders, full weeks only, middle week of each side. Hollow dots are partial periods. An order with several families counts under each. Recent weeks can still rise as late orders post.">Performance{versions ? " by version" : ""}</summary>
+          <KeyFacts items={data && s ? weeklyFacts(family, ver, data.weeks, s.wOrd) : []} />
           {versions ? <VersionPanel b={versions} lean /> : null}
         </details>
       </div>
