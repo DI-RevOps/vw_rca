@@ -70,7 +70,8 @@ const CACHE_FILE = () => path.join(path.dirname(SNAP), "drill-cache.json");
 function warmCurrent() {
   const snap = current;
   if (!snap || process.env.DISABLE_PREWARM === "1") return;
-  void prewarm(snap.host, warm).then(() => {
+  // Periods are counted from the data's last day, not today's date: a month with no data yet has nothing to warm.
+  void prewarm(snap.host, warm, snap.dataThrough ?? undefined).then(() => {
     if (current === snap) saveDrillCache(snap.host, snap.builtAt, CACHE_FILE());
   });
 }
