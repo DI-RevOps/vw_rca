@@ -156,19 +156,34 @@ async function loadOnce(query: CubeQuery): Promise<Row[]> {
 async function loadOnceInner(query: CubeQuery): Promise<Row[]> {
   const deadline = Date.now() + 120_000;
   for (;;) {
+    // One 60 s window for the request and its body. The body read is raced against our own timer: when the built-in abort fires
+    // while the body is still arriving, Node can leave `res.text()` pending forever (the slot is never released and the builder
+    // silently stops), so we do not rely on it to settle.
+    const ac = new AbortController();
+    const timedOut = Object.assign(new Error("Cube did not answer within 60 s"), { name: "TimeoutError", timeout: true });
+    const expired = new Promise<never>((_, reject) => {
+      ac.signal.addEventListener("abort", () => reject(timedOut), { once: true });
+    });
+    expired.catch(() => undefined);
+    const timer = setTimeout(() => ac.abort(), 60_000);
     let res: Response;
+    let text: string;
     try {
-      res = await fetch(`${baseUrl()}/cubejs-api/v1/load`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: await token() },
-        body: JSON.stringify({ query: { timezone: "UTC", ...query } }),
-        signal: AbortSignal.timeout(60_000),
-      });
-    } catch (e) {
-      if ((e as Error)?.name === "TimeoutError") (e as { timeout?: boolean }).timeout = true;
-      throw e;
+      res = await Promise.race([
+        fetch(`${baseUrl()}/cubejs-api/v1/load`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: await token() },
+          body: JSON.stringify({ query: { timezone: "UTC", ...query } }),
+          signal: ac.signal,
+        }),
+        expired,
+      ]);
+      const body = res.text();
+      body.catch(() => undefined);
+      text = await Promise.race([body, expired]);
+    } finally {
+      clearTimeout(timer);
     }
-    const text = await res.text();
     let json: { error?: string; data?: Row[] };
     try {
       json = JSON.parse(text);

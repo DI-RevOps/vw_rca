@@ -468,6 +468,16 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+// A Cube request that timed out can leave a stray TimeoutError nobody awaits; it must not take the whole service down.
+for (const evt of ["unhandledRejection", "uncaughtException"] as const) {
+  process.on(evt, (e: unknown) => {
+    const name = (e as { name?: string } | null)?.name;
+    if (name === "TimeoutError" || name === "AbortError") return void console.error(`ignored an abandoned ${name}`);
+    console.error(`${evt}:`, e);
+    process.exit(1);
+  });
+}
+
 if (process.argv[1]?.endsWith("server.ts")) {
   setCubeQueueTimeout(60_000); // this process answers people; the builder child (own process) keeps waiting as long as it needs
   if (fs.existsSync(path.join(SNAP, "meta.json")) || fs.existsSync(SNAP)) {
