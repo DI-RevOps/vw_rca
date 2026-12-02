@@ -62,6 +62,10 @@ const waiting: Array<() => void> = [];
  * stampede fails fast instead of queueing for minutes; batch jobs (the snapshot builder) never set it, because they queue by design.
  */
 let queueTimeoutMs = 0;
+/** How long one Cube request (headers and body) may take. People waiting on a page get 60 s; the snapshot builder raises it, because
+ * one slow query out of ~200 should not fail the whole rebuild. */
+let requestTimeoutMs = 60_000;
+export const setCubeRequestTimeout = (ms: number) => { requestTimeoutMs = ms; };
 export const setCubeQueueTimeout = (ms: number) => { queueTimeoutMs = ms; };
 const stats = { queries: 0, slotWaitMs: 0 };
 /** Counters for /health and the load test: Cube queries actually sent, slots in use and waiting. */
@@ -154,18 +158,18 @@ async function loadOnce(query: CubeQuery): Promise<Row[]> {
   return rows;
 }
 async function loadOnceInner(query: CubeQuery): Promise<Row[]> {
-  const deadline = Date.now() + 120_000;
+  const deadline = Date.now() + Math.max(120_000, 2 * requestTimeoutMs);
   for (;;) {
-    // One 60 s window for the request and its body. The body read is raced against our own timer: when the built-in abort fires
+    // One window (60 s by default) for the request and its body. The body read is raced against our own timer: when the built-in abort fires
     // while the body is still arriving, Node can leave `res.text()` pending forever (the slot is never released and the builder
     // silently stops), so we do not rely on it to settle.
     const ac = new AbortController();
-    const timedOut = Object.assign(new Error("Cube did not answer within 60 s"), { name: "TimeoutError", timeout: true });
+    const timedOut = Object.assign(new Error(`Cube did not answer within ${Math.round(requestTimeoutMs / 1000)} s`), { name: "TimeoutError", timeout: true });
     const expired = new Promise<never>((_, reject) => {
       ac.signal.addEventListener("abort", () => reject(timedOut), { once: true });
     });
     expired.catch(() => undefined);
-    const timer = setTimeout(() => ac.abort(), 60_000);
+    const timer = setTimeout(() => ac.abort(), requestTimeoutMs);
     let res: Response;
     let text: string;
     try {

@@ -14,20 +14,18 @@ import path from "node:path";
 import { ConvexHttpClient } from "convex/browser";
 import { Host, loadExport, schemaIndexes } from "./host";
 import { MemDb, type Doc } from "./memdb";
-import { cubeStats } from "../analytics/cube";
+import { cubeStats, setCubeRequestTimeout } from "../analytics/cube";
 
-// A Cube request that reaches its 60 s limit while nothing is waiting on it (an abandoned request) used to kill the whole build with
-// an uncaught TimeoutError. Nothing awaits it, so log it and carry on; any other uncaught error still stops the build.
-const ignorable = (e: unknown) => ["TimeoutError", "AbortError"].includes((e as { name?: string } | null)?.name ?? "");
-for (const evt of ["unhandledRejection", "uncaughtException"] as const) {
-  process.on(evt, (e: unknown) => {
-    if (!ignorable(e)) {
-      console.error(`builder: ${evt}:`, e);
-      process.exit(1);
-    }
-    console.error(`builder: ignored an abandoned ${(e as Error).name} (cube ${JSON.stringify(cubeStats())})`);
-  });
-}
+// The Refresh starts many Cube pulls up front and awaits them one by one, so a pull that fails early is briefly "unhandled" before its
+// await is reached. That is not the failure (the await still throws and stops the build with its message), so only log it.
+// An uncaught error is never ignored: it must stop the build loudly, not end it quietly with no snapshot (2026-12-02).
+process.on("unhandledRejection", (e: unknown) => {
+  const name = (e as { name?: string } | null)?.name;
+  if (name === "TimeoutError" || name === "AbortError") return void console.error(`builder: a Cube pull timed out early (cube ${JSON.stringify(cubeStats())})`);
+  throw e;
+});
+// A batch job can wait: three minutes per Cube request instead of one.
+setCubeRequestTimeout(180_000);
 
 /** App-state tables the Refresh reads or writes; analytics output is everything else. */
 const SEED_TABLES = ["config", "plan", "productEligible", "clinicPlan", "insights", "refreshLog"];
