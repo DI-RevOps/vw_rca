@@ -14,6 +14,20 @@ import path from "node:path";
 import { ConvexHttpClient } from "convex/browser";
 import { Host, loadExport, schemaIndexes } from "./host";
 import { MemDb, type Doc } from "./memdb";
+import { cubeStats } from "../analytics/cube";
+
+// A Cube request that reaches its 60 s limit while nothing is waiting on it (an abandoned request) used to kill the whole build with
+// an uncaught TimeoutError. Nothing awaits it, so log it and carry on; any other uncaught error still stops the build.
+const ignorable = (e: unknown) => ["TimeoutError", "AbortError"].includes((e as { name?: string } | null)?.name ?? "");
+for (const evt of ["unhandledRejection", "uncaughtException"] as const) {
+  process.on(evt, (e: unknown) => {
+    if (!ignorable(e)) {
+      console.error(`builder: ${evt}:`, e);
+      process.exit(1);
+    }
+    console.error(`builder: ignored an abandoned ${(e as Error).name} (cube ${JSON.stringify(cubeStats())})`);
+  });
+}
 
 /** App-state tables the Refresh reads or writes; analytics output is everything else. */
 const SEED_TABLES = ["config", "plan", "productEligible", "clinicPlan", "insights", "refreshLog"];
