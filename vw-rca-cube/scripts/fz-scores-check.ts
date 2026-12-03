@@ -5,7 +5,7 @@
 // Needs CUBE_API_URL + CUBE_API_SECRET (the git-ignored .env.engine.local from thiru-local-engine.sh has both).
 // Read-only: one /meta call and a few /load calls. Prints aggregate numbers only (no patient ids). Exit 1 on failure.
 import { baseUrl, load, token } from "../analytics/cube";
-import { AREAS, bandOf, historyOf, NEEDS_SUPPORT_MAX, targetReason } from "../analytics/fzRules";
+import { AREAS, bandOf, historyOf, NEEDS_SUPPORT_MAX, SCORE_TESTS, targetReason } from "../analytics/fzRules";
 
 const C = "fz_scores";
 const m = (x: string) => `${C}.${x}`;
@@ -41,7 +41,7 @@ const pii = members.filter((n) => /name|birth|dob|(^|[._])age($|_)|gender|sex|em
 check(pii.length === 0, `no patient name/DOB/age/gender members (found: ${pii.join(", ") || "none"})`);
 
 // 2. Pull every row (served by the fz_rows rollup).
-const DIMS = ["sample_id", "area", "patient_id", "clinic_id", "score", "band", "test_seq", "prev_score", "trend",
+const DIMS = ["sample_id", "area", "score_set", "patient_id", "clinic_id", "score", "band", "test_seq", "prev_score", "trend",
   "not_improving", "had_product_before", "ordered_with_fz", "ordered_product_after", "co_low_areas", "target_reason", "is_target",
   "targets_on_sample", "is_top20_ytd"];
 const rowQuery = {
@@ -54,7 +54,7 @@ const pre = Object.keys(used.usedPreAggregations ?? {});
 check(pre.some((k) => k.includes("fz_rows")), `row pull served by fz_rows rollup (${pre.join(", ") || "none: hit BigQuery"})`);
 
 type R = {
-  sample: string; area: string; patient: string; clinic: number; day: string; score: number; band: string;
+  sample: string; area: string; set: number; patient: string; clinic: number; day: string; score: number; band: string;
   seq: number; prev: number | null; trend: string; notImproving: boolean; hadBefore: boolean; withFz: boolean; after: boolean;
   coLow: number; reason: string | null; isTarget: boolean; targetsOnSample: number; top20: boolean; n: number;
 };
@@ -62,7 +62,7 @@ const bool = (v: unknown) => v === true || v === "true";
 const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
 const raw = await load(rowQuery);
 const rows: R[] = raw.map((r) => ({
-  sample: String(r[m("sample_id")]), area: String(r[m("area")]), patient: String(r[m("patient_id")]),
+  sample: String(r[m("sample_id")]), area: String(r[m("area")]), set: Number(r[m("score_set")]), patient: String(r[m("patient_id")]),
   clinic: Number(r[m("clinic_id")]), day: String(r[m("order_date.day")]).slice(0, 10),
   score: Number(r[m("score")]), band: String(r[m("band")]), seq: Number(r[m("test_seq")]),
   prev: num(r[m("prev_score")]), trend: String(r[m("trend")]), notImproving: bool(r[m("not_improving")]),
@@ -77,7 +77,11 @@ console.log(`      ${rows.length} rows, ${new Set(rows.map((r) => r.sample)).siz
 // 3. Grain and simple invariants.
 const keys = new Set(rows.map((r) => `${r.sample}|${r.area}`));
 check(keys.size === rows.length && rows.every((r) => r.n === 1), "one row per (sample_id, area)");
-check(rows.every((r) => AREAS.some((a) => a.area === r.area)), "only the 6 promotable areas");
+const known = new Set(SCORE_TESTS.map((t) => t.area));
+const promotable = new Set(AREAS.map((a) => a.area as string));
+check(rows.every((r) => known.has(r.area)), "only areas listed in SCORE_TESTS");
+check(rows.every((r) => promotable.has(r.area) || !r.isTarget), "areas without a product are never targets");
+check(rows.every((r) => r.set === 1 || r.set === 2), "score_set is 1 or 2");
 check(rows.every((r) => r.score >= 0 && r.score <= 100), "scores within 0–100");
 const sampleClinics = new Map<string, Set<string>>();
 for (const r of rows) (sampleClinics.get(r.sample) ?? sampleClinics.set(r.sample, new Set()).get(r.sample)!).add(`${r.patient}|${r.clinic}|${r.day}`);
@@ -90,7 +94,7 @@ check(rows.every((r) => r.isTarget === (r.reason !== null)), "is_target ⇔ targ
 const bySample = new Map<string, R[]>();
 for (const r of rows) (bySample.get(r.sample) ?? bySample.set(r.sample, []).get(r.sample)!).push(r);
 const byPatientArea = new Map<string, R[]>();
-for (const r of rows) (byPatientArea.get(`${r.patient}|${r.area}`) ?? byPatientArea.set(`${r.patient}|${r.area}`, []).get(`${r.patient}|${r.area}`)!).push(r);
+for (const r of rows) (byPatientArea.get(`${r.patient}|${r.area}|${r.set}`) ?? byPatientArea.set(`${r.patient}|${r.area}|${r.set}`, []).get(`${r.patient}|${r.area}|${r.set}`)!).push(r);
 const mismatch: Record<string, number> = {};
 const examples: string[] = [];
 const miss = (k: string, detail: string) => {
@@ -107,7 +111,7 @@ for (const seq of byPatientArea.values()) {
     if (r.trend !== h.trend) miss("trend", `${r.area} ${seq.slice(0, i + 1).map((x) => x.score).join("→")}: SQL ${r.trend} vs TS ${h.trend}`);
     if (r.notImproving !== h.notImproving) miss("not_improving", `${r.area}`);
     if ((r.prev ?? null) !== (h.prevScore ?? null) && Math.abs((r.prev ?? 0) - (h.prevScore ?? 0)) > 1e-9) miss("prev_score", r.area);
-    const coLow = bySample.get(r.sample)!.filter((x) => x.area !== r.area && x.score <= NEEDS_SUPPORT_MAX).length;
+    const coLow = bySample.get(r.sample)!.filter((x) => x.area !== r.area && promotable.has(x.area) && x.score <= NEEDS_SUPPORT_MAX).length;
     if (r.coLow !== coLow) miss("co_low_areas", `${r.area} SQL ${r.coLow} vs TS ${coLow}`);
     const reason = targetReason({ score: r.score, history: h, hadProductBefore: r.hadBefore, orderedWithFz: r.withFz, orderedProductAfter: r.after, coLowAreas: coLow });
     if (r.reason !== reason) miss("target_reason", `${r.area} score ${r.score}: SQL ${r.reason} vs TS ${reason}`);
