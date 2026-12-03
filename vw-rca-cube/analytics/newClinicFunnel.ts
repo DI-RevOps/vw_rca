@@ -304,16 +304,17 @@ export const seqFor = scopedQuery({
  * before it (any time since the data starts). Three distinct-patient counts, so the overlap is exact without pulling ids:
  * repeat = |window| + |before| - |before or window|. Company-wide; team logins only.
  */
-export const repeatPatients = gatedAction({
-  args: { periodId: v.string() },
-  handler: async (ctx, args): Promise<{ ready: boolean; window?: number; repeat?: number; since?: string }> => {
+export type RepeatPatients = { ready: boolean; window?: number; repeat?: number; since?: string };
+
+/** Read from the drill cache or computed from Cube. Also called by the engine's pre-warm. */
+export async function repeatFor(ctx: any, periodId: string): Promise<RepeatPatients> {
     const cfgKey = viewerCfgKey(ctx);
-    const key = `${cfgKey ?? ""}rp1|${args.periodId}`;
+    const key = `${cfgKey ?? ""}rp1|${periodId}`;
     const hit: string | null = await ctx.runQuery(internal.ingest.getCache, { key });
     if (hit) return JSON.parse(hit);
-    const { cfg } = await ctx.runQuery(internal.families.context, { cfgKey, periodId: args.periodId });
+    const { cfg } = await ctx.runQuery(internal.families.context, { cfgKey, periodId: periodId });
     if (!cfg) return { ready: false };
-    const { start, end } = periodRange(args.periodId, cfg.currentStart, cfg.currentEnd);
+    const { start, end } = periodRange(periodId, cfg.currentStart, cfg.currentEnd);
     const count = async (s: string, e: string) => num((await ordersRows({ start: s, end: e, m: { pat: "patients" } }))[0] ?? {}, "pat");
     let out: { ready: boolean; window: number; repeat: number; since: string };
     if (start <= DATA_START) {
@@ -324,5 +325,9 @@ export const repeatPatients = gatedAction({
     }
     await ctx.runMutation(internal.ingest.putCache, { key, payload: JSON.stringify(out) });
     return out;
-  },
+}
+
+export const repeatPatients = gatedAction({
+  args: { periodId: v.string() },
+  handler: async (ctx, args): Promise<RepeatPatients> => repeatFor(ctx, args.periodId),
 });

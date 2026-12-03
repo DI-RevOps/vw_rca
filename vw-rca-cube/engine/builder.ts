@@ -14,6 +14,18 @@ import path from "node:path";
 import { ConvexHttpClient } from "convex/browser";
 import { Host, loadExport, schemaIndexes } from "./host";
 import { MemDb, type Doc } from "./memdb";
+import { cubeStats, setCubeRequestTimeout } from "../analytics/cube";
+
+// The Refresh starts many Cube pulls up front and awaits them one by one, so a pull that fails early is briefly "unhandled" before its
+// await is reached. That is not the failure (the await still throws and stops the build with its message), so only log it.
+// An uncaught error is never ignored: it must stop the build loudly, not end it quietly with no snapshot (2026-12-02).
+process.on("unhandledRejection", (e: unknown) => {
+  const name = (e as { name?: string } | null)?.name;
+  if (name === "TimeoutError" || name === "AbortError") return void console.error(`builder: a Cube pull timed out early (cube ${JSON.stringify(cubeStats())})`);
+  throw e;
+});
+// A batch job can wait: three minutes per Cube request instead of one.
+setCubeRequestTimeout(180_000);
 
 /** App-state tables the Refresh reads or writes; analytics output is everything else. */
 const SEED_TABLES = ["config", "plan", "productEligible", "clinicPlan", "insights", "refreshLog"];
@@ -73,7 +85,7 @@ export async function buildSnapshot(
   if (mode !== "daily" && liveDir && fs.existsSync(path.join(liveDir, "config"))) {
     db.load("config", loadExport(liveDir, ["config"]).dump().config.filter(r => r.key === "main"));
   }
-  const host = new Host(db, ["ingest", "config", "insights", "refresh", "familyLaunch", "familyStops", "gzLapsed", "families", "fzScores", "momentum"], ["query", "mutation", "action"]);
+  const host = new Host(db, ["ingest", "config", "insights", "refresh", "familyLaunch", "familyStops", "gzLapsed", "families", "fzScores", "momentum", "launchTracker", "productVersions"], ["query", "mutation", "action"]);
   await host.ready;
   const t0 = Date.now();
   if (mode === "daily") {
@@ -93,6 +105,19 @@ export async function buildSnapshot(
       await host.invoke("familyLaunch:build", { end: (result as { dataThrough?: string } | null)?.dataThrough });
     } catch (e) {
       console.error("family launch dates failed:", String(e).slice(0, 200));
+    }
+    // New product launches scored against earlier launches by attach rate (analytics/launchTracker.ts). Best effort: without it the tile is hidden.
+    try {
+      console.log("launch tracker:", JSON.stringify(await host.invoke("launchTracker:build", { end: (result as { dataThrough?: string } | null)?.dataThrough })));
+    } catch (e) {
+      console.error("launch tracker failed:", String(e).slice(0, 200));
+    }
+    // New launches, relaunches and variants by test version (analytics/productVersions.ts). Best effort: needs the Cube dimension
+    // order_tests.test_version; without it the version badges and chart are hidden.
+    try {
+      console.log("product versions:", JSON.stringify(await host.invoke("productVersions:build", { end: (result as { dataThrough?: string } | null)?.dataThrough })));
+    } catch (e) {
+      console.error("product versions failed:", String(e).slice(0, 200));
     }
     // Gut Zoomer / Total Tox stopped clinics. refresh.ts schedules this, but the engine's scheduler does nothing, so it is run here.
     try {

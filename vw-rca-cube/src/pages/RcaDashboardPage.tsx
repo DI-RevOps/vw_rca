@@ -2141,6 +2141,10 @@ export function RcaDashboardPage() {
             periods={periods as never}
             windowLabel={`${fmtDate(cfg.currentStart)} – ${fmtDate(cfg.currentEnd)}`}
             teamLead={teamLead || undefined}
+            missingSettings={[
+              ...((cfg as { annualTarget?: number }).annualTarget === undefined ? ["annual target"] : []),
+              ...((cfg as { bundlePenPoints?: number | null }).bundlePenPoints == null ? ["bundle penetration goal"] : []),
+            ]}
             onOpenFeed={() => setView("feed")}
             onOpenTree={id => { setSelected(id); setView("dashboard"); }}
           />

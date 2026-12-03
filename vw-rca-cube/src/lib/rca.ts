@@ -70,6 +70,11 @@ const useVersion = () => useSyncExternalStore(subscribe, () => version);
 
 export class RcaError extends Error {}
 
+/** Longer than this and the tunnel in front of the engine would cut the request anyway (about 100 s). The engine keeps working
+ * and keeps the result, so asking again a moment later is quick. */
+const CALL_TIMEOUT_MS = 90_000;
+const SLOW_MSG = "This is taking longer than usual: the data is still being prepared. Try again in a minute.";
+
 async function post(name: string, args: unknown): Promise<unknown> {
   await baseReady;
   if (!BASE) await resolveBase();
@@ -79,15 +84,21 @@ async function post(name: string, args: unknown): Promise<unknown> {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ name, args }),
+      signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
     });
   let res: Response;
   try {
     res = await call();
   } catch (e) {
+    if ((e as Error)?.name === "TimeoutError") throw new RcaError(SLOW_MSG);
     // "Failed to fetch": the service restarted and its quick tunnel got a new URL (announced to Convex). Look the URL up
     // again and retry once instead of surfacing the error until the next 60-second poll (2026-10-20).
     if (!(await resolveBase())) throw e;
-    res = await call();
+    try {
+      res = await call();
+    } catch (e2) {
+      throw (e2 as Error)?.name === "TimeoutError" ? new RcaError(SLOW_MSG) : e2;
+    }
   }
   let body: { value?: unknown; error?: string };
   try {

@@ -2,7 +2,9 @@
 # Rules in plain words + validation: cube/FZ_SCORES.md. Reference implementation + tests: analytics/fzRules.ts,
 # scripts/fzRules.test.ts — change a rule in BOTH places.
 #
-# Grain: one row per (sample_id, area) for 6 FZ scores that each map to a product to promote.
+# Grain: one row per (sample_id, area). Two score generations (test ids below): set 1 = the *_FZ tests, set 2 = the *_SCORE
+#   tests the lab started on 2026-09-25. Set 2 adds Inflammation / Metabolic / Cellular / Recovery and Resilience, which have
+#   no product yet: stored, never targets, and not counted in co_low_areas / areas_on_sample. History is per (patient, area, set).
 # Source: lab_operations.test_result UNION ALL test_result_2_clean (latestTestValue, a string), joined 1:1 to
 #   customer_rfm_segmented_orders_bq on sample_id (gives patient_id, clinic_id, sales_id, order_date).
 # Valid score: trimmed value is a plain number in [0, 100]; one per (sample, test): highest latestTestHistoryId,
@@ -29,22 +31,34 @@ cubes:
     sql: |
       WITH cfg AS (
         SELECT * FROM UNNEST([
-          STRUCT(10244 AS test_id, 'Gut' AS area, 'Gut Zoomer' AS product, 'Gut Baseline' AS alt_product, 460 AS price_low, 550 AS price_high),
-          STRUCT(10243, 'Neural', 'Neural Zoomer', CAST(NULL AS STRING), 450, 450),
-          STRUCT(10249, 'Hormone', 'Hormone Zoomer', 'Hormone Baseline', 410, 500),
-          STRUCT(10229, 'Nutrition', 'Nutrient Zoomer', 'Nutrient Baseline', 450, 600),
-          STRUCT(10245, 'Immune', 'Immune Zoomer', CAST(NULL AS STRING), 400, 400),
-          STRUCT(10239, 'Cardio', 'Cardio Zoomer', CAST(NULL AS STRING), 600, 600)
+          -- Generation 1: the *_FZ tests (results up to 2026-11-19 in BigQuery).
+          STRUCT(10244 AS test_id, 'Gut' AS area, 'Gut Zoomer' AS product, 'Gut Baseline' AS alt_product, 460 AS price_low, 550 AS price_high, 1 AS gen, TRUE AS promotable),
+          STRUCT(10243, 'Neural', 'Neural Zoomer', CAST(NULL AS STRING), 450, 450, 1, TRUE),
+          STRUCT(10249, 'Hormone', 'Hormone Zoomer', 'Hormone Baseline', 410, 500, 1, TRUE),
+          STRUCT(10229, 'Nutrition', 'Nutrient Zoomer', 'Nutrient Baseline', 450, 600, 1, TRUE),
+          STRUCT(10245, 'Immune', 'Immune Zoomer', CAST(NULL AS STRING), 400, 400, 1, TRUE),
+          STRUCT(10239, 'Cardio', 'Cardio Zoomer', CAST(NULL AS STRING), 600, 600, 1, TRUE),
+          -- Generation 2: the *_SCORE tests (first seen 2026-09-25). Same four areas, same products and prices.
+          STRUCT(10333, 'Gut', 'Gut Zoomer', 'Gut Baseline', 460, 550, 2, TRUE),
+          STRUCT(10315, 'Neural', 'Neural Zoomer', CAST(NULL AS STRING), 450, 450, 2, TRUE),
+          STRUCT(10318, 'Hormone', 'Hormone Zoomer', 'Hormone Baseline', 410, 500, 2, TRUE),
+          STRUCT(10322, 'Cardio', 'Cardio Zoomer', CAST(NULL AS STRING), 600, 600, 2, TRUE),
+          -- Generation 2 areas with no product to promote yet: scores are kept, but they are never targets.
+          STRUCT(10307, 'Inflammation', 'No product assigned', CAST(NULL AS STRING), 0, 0, 2, FALSE),
+          STRUCT(10311, 'Metabolic', 'No product assigned', CAST(NULL AS STRING), 0, 0, 2, FALSE),
+          STRUCT(10326, 'Cellular', 'No product assigned', CAST(NULL AS STRING), 0, 0, 2, FALSE),
+          STRUCT(10329, 'Recovery and Resilience', 'No product assigned', CAST(NULL AS STRING), 0, 0, 2, FALSE)
         ])
       ),
+      promo AS (SELECT DISTINCT area, product, alt_product FROM cfg WHERE promotable),
       raw AS (
         SELECT id, testId, sampleId, latestTestValue, latestTestHistoryId, updated
         FROM `vibrant-lab-datamodels`.lab_operations.test_result
-        WHERE testId IN (10244, 10243, 10249, 10229, 10245, 10239) AND IFNULL(isDeleted, 0) = 0 AND isApproved = 1
+        WHERE testId IN (10244, 10243, 10249, 10229, 10245, 10239, 10333, 10315, 10318, 10322, 10307, 10311, 10326, 10329) AND IFNULL(isDeleted, 0) = 0 AND isApproved = 1
         UNION ALL
         SELECT id, testId, sampleId, latestTestValue, latestTestHistoryId, updated
         FROM `vibrant-lab-datamodels`.lab_operations.test_result_2_clean
-        WHERE testId IN (10244, 10243, 10249, 10229, 10245, 10239) AND IFNULL(isDeleted, 0) = 0 AND isApproved = 1
+        WHERE testId IN (10244, 10243, 10249, 10229, 10245, 10239, 10333, 10315, 10318, 10322, 10307, 10311, 10326, 10329) AND IFNULL(isDeleted, 0) = 0 AND isApproved = 1
       ),
       valid AS (
         SELECT testId AS test_id, CAST(sampleId AS STRING) AS sample_id,
@@ -62,11 +76,16 @@ cubes:
         WHERE o.sample_id IN (SELECT sample_id FROM valid) AND IFNULL(o.patient_id, '') != ''
         QUALIFY ROW_NUMBER() OVER (PARTITION BY o.sample_id ORDER BY o.order_date DESC) = 1
       ),
-      scored AS (
-        SELECT v.sample_id, v.test_id, c.area, c.product, c.alt_product, c.price_low, c.price_high, v.score,
+      scored_all AS (
+        SELECT v.sample_id, v.test_id, c.area, c.product, c.alt_product, c.price_low, c.price_high, c.gen, c.promotable, v.score,
                v.result_at, o.patient_id, o.clinic_id, o.sales_id, o.order_date,
                CASE WHEN v.score <= 65 THEN 0 WHEN v.score <= 87 THEN 1 ELSE 2 END AS band_rank
         FROM valid v JOIN ord o USING (sample_id) JOIN cfg c USING (test_id)
+      ),
+      scored AS (
+        -- A sample that carries both generations keeps the newer one, so there is one row per (sample, area).
+        SELECT * FROM scored_all
+        QUALIFY ROW_NUMBER() OVER (PARTITION BY sample_id, area ORDER BY gen DESC) = 1
       ),
       seq AS (
         SELECT *,
@@ -77,7 +96,7 @@ cubes:
           FIRST_VALUE(band_rank) OVER w AS first_rank,
           MAX(score) OVER (w ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS best_prior
         FROM scored
-        WINDOW w AS (PARTITION BY patient_id, area ORDER BY DATE(order_date), sample_id)
+        WINDOW w AS (PARTITION BY patient_id, area, gen ORDER BY DATE(order_date), sample_id)
       ),
       cum AS (
         SELECT *,
@@ -87,7 +106,7 @@ cubes:
           SUM(test_seq) OVER w AS sx, SUM(score) OVER w AS sy,
           SUM(test_seq * score) OVER w AS sxy, SUM(test_seq * test_seq) OVER w AS sxx
         FROM seq
-        WINDOW w AS (PARTITION BY patient_id, area ORDER BY DATE(order_date), sample_id
+        WINDOW w AS (PARTITION BY patient_id, area, gen ORDER BY DATE(order_date), sample_id
                      ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
       ),
       hist AS (
@@ -113,8 +132,8 @@ cubes:
         JOIN (SELECT DISTINCT sample_id, product_family
               FROM `vibrant-lab-datamodels`.business_intelligence.fact_orders_tests_enriched_bq) t USING (sample_id)
         CROSS JOIN UNNEST(SPLIT(t.product_family, ', ')) AS fam
-        JOIN cfg c ON STARTS_WITH(TRIM(fam), c.product) OR TRIM(fam) = c.alt_product
-        WHERE o.patient_id IN (SELECT DISTINCT patient_id FROM scored)
+        JOIN promo c ON STARTS_WITH(TRIM(fam), c.product) OR TRIM(fam) = c.alt_product
+        WHERE o.patient_id IN (SELECT DISTINCT patient_id FROM scored_all)
       ),
       prod AS (
         SELECT patient_id, area, MIN(d) AS first_product_date, MAX(d) AS last_product_date,
@@ -126,15 +145,15 @@ cubes:
           p.first_product_date IS NOT NULL AND p.first_product_date < DATE(tr.order_date) AS had_product_before,
           IFNULL(DATE(tr.order_date) IN UNNEST(p.product_days), FALSE) AS ordered_with_fz,
           p.last_product_date IS NOT NULL AND p.last_product_date > DATE(tr.order_date) AS ordered_product_after,
-          COUNT(*) OVER (PARTITION BY tr.sample_id) AS areas_on_sample,
-          SUM(IF(tr.band_rank = 0, 1, 0)) OVER (PARTITION BY tr.sample_id) - IF(tr.band_rank = 0, 1, 0) AS co_low_areas
+          SUM(IF(tr.promotable, 1, 0)) OVER (PARTITION BY tr.sample_id) AS areas_on_sample,
+          SUM(IF(tr.band_rank = 0 AND tr.promotable, 1, 0)) OVER (PARTITION BY tr.sample_id) - IF(tr.band_rank = 0 AND tr.promotable, 1, 0) AS co_low_areas
         FROM trended tr
         LEFT JOIN prod p USING (patient_id, area)
       ),
       reasoned AS (
         SELECT *,
           CASE
-            WHEN band_rank = 2 THEN NULL
+            WHEN band_rank = 2 OR NOT promotable THEN NULL
             WHEN ordered_with_fz THEN NULL
             WHEN had_product_before THEN
               IF(band_rank = 0 OR (test_seq >= 2 AND trend != 'Improving'), 'After product – not improved', NULL)
@@ -157,7 +176,7 @@ cubes:
           GROUP BY clinic_id
         )
       )
-      SELECT r.sample_id, r.area, r.test_id, r.product, r.alt_product, r.price_low, r.price_high,
+      SELECT r.sample_id, r.area, r.test_id, r.gen AS score_set, r.product, r.alt_product, r.price_low, r.price_high,
         r.patient_id, r.clinic_id, r.sales_id, r.order_date, r.score,
         COALESCE(DATE(r.result_at), DATE(r.order_date)) AS result_date,
         CASE r.band_rank WHEN 0 THEN 'Needs support' WHEN 1 THEN 'Moderate' ELSE 'Optimal' END AS band,
@@ -181,8 +200,9 @@ cubes:
     dimensions:
       - { name: pk, sql: "CONCAT({CUBE}.sample_id, '-', {CUBE}.area)", type: string, primary_key: true }
       - { name: sample_id, sql: sample_id, type: string }
-      - { name: area, sql: area, type: string, description: "Gut / Neural / Hormone / Nutrition / Immune / Cardio" }
+      - { name: area, sql: area, type: string, description: "Gut / Neural / Hormone / Nutrition / Immune / Cardio, plus Inflammation / Metabolic / Cellular / Recovery and Resilience (scores only, never targets)" }
       - { name: test_id, sql: test_id, type: number }
+      - { name: score_set, sql: score_set, type: number, description: "1 = the *_FZ tests (to Nov 2026), 2 = the *_SCORE tests (from 2026-09-25). History and trend are kept within one set" }
       - { name: product, sql: product, type: string, description: "Product to promote (Zoomer)" }
       - { name: alt_product, sql: alt_product, type: string, description: "Cheaper alternative (Baseline), if any" }
       - { name: price_low, sql: price_low, type: number }
@@ -254,7 +274,7 @@ cubes:
         type: rollup
         use_original_sql_pre_aggregations: true
         measures: [samples, score_sum, targets, potential_low, potential_high]
-        dimensions: [sample_id, area, product, alt_product, price_low, price_high, patient_id, clinic_id, sales_id,
+        dimensions: [sample_id, area, score_set, product, alt_product, price_low, price_high, patient_id, clinic_id, sales_id,
                      score, band, band_rank, test_seq, prev_score, first_score, best_prior, zone_changes,
                      steps_up, steps_down, slope, trend, not_improving, had_product_before, ordered_with_fz,
                      ordered_product_after, co_low_areas, target_reason, is_target, targets_on_sample,
@@ -268,7 +288,7 @@ cubes:
         use_original_sql_pre_aggregations: true
         measures: [samples, score_sum, targets, need_support, cross_sell_samples, potential_low, potential_high,
                    patients_approx]
-        dimensions: [clinic_id, sales_id, area, product, band, trend, target_reason, is_target, is_top20_ytd]
+        dimensions: [clinic_id, sales_id, area, score_set, product, band, trend, target_reason, is_target, is_top20_ytd]
         time_dimension: order_date
         granularity: day
         refresh_key: { every: 6 hour }
