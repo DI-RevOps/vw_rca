@@ -782,10 +782,12 @@ export const inspectRepWindow = internalQuery({
 export const getCache = internalQuery({
   args: { key: v.string() },
   handler: async (ctx, { key }) => {
+    // first(), not unique(): the engine's in-memory db has no transactions, so two identical calls that arrive together can each
+    // insert a row for the same key. unique() then threw "found 2 documents" on every later read of that key (2026-12-03).
     const hit = await ctx.db
       .query("drillCache")
       .withIndex("by_key", q => q.eq("key", key))
-      .unique();
+      .first();
     return hit?.payload ?? null;
   },
 });
@@ -793,12 +795,14 @@ export const getCache = internalQuery({
 export const putCache = internalMutation({
   args: { key: v.string(), payload: v.string() },
   handler: async (ctx, { key, payload }) => {
-    const hit = await ctx.db
+    const hits = await ctx.db
       .query("drillCache")
       .withIndex("by_key", q => q.eq("key", key))
-      .unique();
-    if (hit) {
-      await ctx.db.patch(hit._id, { payload, createdAt: Date.now() });
+      .collect();
+    if (hits.length) {
+      await ctx.db.patch(hits[0]._id, { payload, createdAt: Date.now() });
+      // Duplicates left by that race (also restored from the saved drill cache): keep one.
+      for (const extra of hits.slice(1)) await ctx.db.delete(extra._id);
       return;
     }
     await ctx.db.insert("drillCache", { key, payload, createdAt: Date.now() });
