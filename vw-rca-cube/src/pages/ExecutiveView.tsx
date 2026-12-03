@@ -1063,7 +1063,7 @@ export function ExecutiveView({
                           <Kpi
                             key={x.family}
                             tour={`ov-fam-${slug(x.family)}`}
-                            onClick={() => { setFam(x.family); setTrendFam(x.family); }}
+                            onClick={() => setFam(f => (f === x.family ? "" : x.family))}
                             on={sc.scoped && sc.family === x.family}
                             name={x.family}
                             onChart={() => setTrendFam(x.family)}
@@ -1088,7 +1088,7 @@ export function ExecutiveView({
                 <div className="ev-secsub" style={{ margin: "14px 0 8px" }}>New &amp; relaunched: launched or relaunched in the last 60 days (official dates), so no fair baseline yet, no goal or colour. Open the chart for the trend by version.</div>
                 <div className="ev-fams">
                   {sc.families.filter(x => x.isNew).map(x => (
-                    <Kpi key={x.family} tour={`ov-fam-${slug(x.family)}`} onClick={() => { setFam(x.family); setTrendFam(x.family); }} on={sc.scoped && sc.family === x.family} name={x.family} onChart={() => setTrendFam(x.family)} mark={tileMark(x.family, ver)} badge={versionBadge(ver.byFamily.get(x.family), ver.asOf)} value={`${int(x.orders)} orders`} sub={x.daysLive !== undefined ? `${x.relaunch ? "relaunched" : "launched"}${x.start ? ` ${shortDate(x.start)}` : ""} · ${x.daysLive} days live` : "new release"} dot="var(--vw-gray-30)" fill="new" />
+                    <Kpi key={x.family} tour={`ov-fam-${slug(x.family)}`} onClick={() => setFam(f => (f === x.family ? "" : x.family))} on={sc.scoped && sc.family === x.family} name={x.family} onChart={() => setTrendFam(x.family)} mark={tileMark(x.family, ver)} badge={versionBadge(ver.byFamily.get(x.family), ver.asOf)} value={`${int(x.orders)} orders`} sub={x.daysLive !== undefined ? `${x.relaunch ? "relaunched" : "launched"}${x.start ? ` ${shortDate(x.start)}` : ""} · ${x.daysLive} days live` : "new release"} dot="var(--vw-gray-30)" fill="new" />
                   ))}
                 </div>
               </>
