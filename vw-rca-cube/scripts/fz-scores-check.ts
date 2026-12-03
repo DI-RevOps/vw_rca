@@ -113,7 +113,7 @@ for (const seq of byPatientArea.values()) {
     if ((r.prev ?? null) !== (h.prevScore ?? null) && Math.abs((r.prev ?? 0) - (h.prevScore ?? 0)) > 1e-9) miss("prev_score", r.area);
     const coLow = bySample.get(r.sample)!.filter((x) => x.area !== r.area && promotable.has(x.area) && x.score <= NEEDS_SUPPORT_MAX).length;
     if (r.coLow !== coLow) miss("co_low_areas", `${r.area} SQL ${r.coLow} vs TS ${coLow}`);
-    const reason = targetReason({ score: r.score, history: h, hadProductBefore: r.hadBefore, orderedWithFz: r.withFz, orderedProductAfter: r.after, coLowAreas: coLow });
+    const reason = !promotable.has(r.area) ? null : targetReason({ score: r.score, history: h, hadProductBefore: r.hadBefore, orderedWithFz: r.withFz, orderedProductAfter: r.after, coLowAreas: coLow });
     if (r.reason !== reason) miss("target_reason", `${r.area} score ${r.score}: SQL ${r.reason} vs TS ${reason}`);
   });
 }
