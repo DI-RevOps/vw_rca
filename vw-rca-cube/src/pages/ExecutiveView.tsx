@@ -48,6 +48,78 @@ const COHORTS: Record<string, string> = {
   reactivated: "Reactivated clinics",
 };
 
+type Slice = { clinics: number; actual: number; expected: number; baseline: number };
+type GeoRowX = {
+  code: string;
+  kind: string;
+  actual: number;
+  expected: number;
+  baseline: number;
+  delta: number;
+  clinics: number;
+  cohorts?: Record<string, Slice>;
+  rsms?: Array<{ name: string; actual: number; clinics: number; cohorts?: Record<string, Slice> }>;
+};
+/** state -> family -> cohort -> orders (the Zoomers and the Baseline tests). */
+type StateMixT = Record<string, Record<string, Record<string, number>>>;
+
+/** A short ranked list with a bar behind each name: the tooltip's building block. */
+function TipList({ title, rows, unit }: { title: string; rows: Array<{ name: string; value: number; note?: string }>; unit: string }) {
+  const max = Math.max(1, ...rows.map(r => r.value));
+  return (
+    <div className="ev-tip-sec">
+      <div className="ev-tip-h">{title}</div>
+      {rows.length ? rows.map(r => (
+        <div className="ev-tip-row" key={r.name}>
+          <i style={{ width: `${Math.max(2, (r.value / max) * 100)}%` }} />
+          <span className="nm">{r.name}</span>
+          <span className="v">{unit === "$" ? plain(r.value) : int(r.value)}{r.note ? <em> {r.note}</em> : null}</span>
+        </div>
+      )) : <div className="ev-tip-none">None in this period</div>}
+    </div>
+  );
+}
+
+/** What a state is made of, shown while the pointer is on its tile: cohort mix, RSM revenue, Zoomers and Baseline tests. */
+function StateTip({ code, row, sel, mix, x, y, hideReps }: { code: string; row: GeoRowX; sel: string; mix: StateMixT | null | "error"; x: number; y: number; hideReps: boolean }) {
+  const cohortsOf = row.cohorts ?? {};
+  const stateRev = Object.values(cohortsOf).reduce((t, c) => t + c.actual, 0);
+  const selRev = sel === "all" ? stateRev : cohortsOf[sel]?.actual ?? 0;
+  const selClinics = sel === "all" ? Object.values(cohortsOf).reduce((t, c) => t + c.clinics, 0) : cohortsOf[sel]?.clinics ?? 0;
+  const take = (by: Record<string, number> | undefined) => (by ? (sel === "all" ? Object.values(by).reduce((t, n) => t + n, 0) : by[sel] ?? 0) : 0);
+  const fams = mix && mix !== "error" ? Object.entries(mix[code] ?? {}).map(([name, by]) => ({ name, value: take(by) })).filter(f => f.value > 0) : [];
+  const zoomers = fams.filter(f => /zoomer/i.test(f.name) && !/baseline/i.test(f.name) && !/^non\b/i.test(f.name)).sort((a, b) => b.value - a.value).slice(0, 7);
+  const baselines = fams.filter(f => /baseline/i.test(f.name)).sort((a, b) => b.value - a.value);
+  const rsms = (row.rsms ?? [])
+    .map(r => ({ name: r.name, value: sel === "all" ? r.actual : r.cohorts?.[sel]?.actual ?? 0 }))
+    .filter(r => r.value > 0)
+    .sort((a, b) => b.value - a.value);
+  const W = 360;
+  const left = typeof window !== "undefined" && x + 18 + W > window.innerWidth ? Math.max(8, x - 18 - W) : x + 18;
+  const top = Math.max(8, Math.min(y - 24, (typeof window !== "undefined" ? window.innerHeight : 900) - 520));
+  const loading = mix === null;
+  return (
+    <div className="ev-tip" style={{ left, top, width: W }} role="tooltip">
+      <div className="ev-tip-title">
+        <b>{code}</b>
+        <span>{sel === "all" ? "All clinics" : COHORTS[sel]} · {int(selClinics)} clinics · {plain(selRev)} revenue</span>
+      </div>
+      <TipList
+        title="Revenue by cohort"
+        unit="$"
+        rows={Object.entries(COHORTS).map(([k, l]) => ({ name: l, value: cohortsOf[k]?.actual ?? 0, note: stateRev > 0 && cohortsOf[k] ? `${Math.round((cohortsOf[k].actual / stateRev) * 100)}%` : undefined })).filter(r => r.value > 0)}
+      />
+      {hideReps ? null : <TipList title={`Revenue by RSM${rsms.length > 6 ? ` (top 6 of ${rsms.length})` : ""}`} unit="$" rows={rsms.slice(0, 6).map(r => ({ ...r, note: selRev > 0 ? `${Math.round((r.value / selRev) * 100)}%` : undefined }))} />}
+      {loading ? <div className="ev-tip-none">Loading the Zoomer and Baseline mix…</div> : mix === "error" ? <div className="ev-tip-none">Zoomer and Baseline mix not available right now.</div> : (
+        <>
+          <TipList title="Zoomer orders" unit="n" rows={zoomers} />
+          <TipList title="Baseline test orders" unit="n" rows={baselines} />
+        </>
+      )}
+    </div>
+  );
+}
+
 /** The company period re-expressed through one team lead's clinics (the same scopeTotals the root cause tree uses).
  * Until the lead's numbers arrive `ready` is false, so the page never shows company figures under a lead's name. */
 function useScopedPeriod(base: ExecPeriod | null | undefined, lead?: string): { p: ExecPeriod | null | undefined; ready: boolean } {
@@ -558,6 +630,26 @@ export function ExecutiveView({
   const reps = useRcaQuery(api.geo.salesReps, { password: pw(), periodId: p.id, teamLead: teamLead || undefined });
   const feed = useRcaQuery(api.feed.feed, { password: pw(), teamLead: teamLead || undefined });
   const geo = useRcaQuery(api.geo.geoSummary, { password: pw(), periodId: p.id, teamLead: teamLead || undefined });
+  // "Revenue gap by state" has its own cohort filter and a gap / share switch; nothing else on the page reads them.
+  const [mapCohort, setMapCohort] = useState<string>("all");
+  const [mapMode, setMapMode] = useState<"gap" | "share">("gap");
+  // A rep picked in "Team performance" narrows the map to that rep's clinics (the states they sell into).
+  const [selRep, setSelRep] = useState<string | null>(null);
+  useEffect(() => { setSelRep(null); }, [teamLead, p.id]);
+  const [tip, setTip] = useState<{ code: string; x: number; y: number } | null>(null);
+  // The Zoomer / Baseline mix comes from Cube, so it is only fetched once someone hovers the map (then kept for the period).
+  const runMix = useRcaAction(api.geo.stateMixAction);
+  const [wantMix, setWantMix] = useState(false);
+  const [mix, setMix] = useState<StateMixT | null | "error">(null);
+  useEffect(() => {
+    if (!wantMix) return;
+    let live = true;
+    setMix(null);
+    runMix({ password: pw(), periodId: p.id, teamLead: teamLead || undefined, sales: selRep || undefined })
+      .then(r => live && setMix(r.ready ? (r.mix as StateMixT) : "error"))
+      .catch(() => live && setMix("error"));
+    return () => { live = false; };
+  }, [wantMix, p.id, teamLead, selRep, runMix]);
   const [fam, setFam] = useState("");
   const mode: "goal" | "baseline" = baseOn ? "baseline" : "goal";
   const refName = baseOn ? "baseline" : "goal";
@@ -617,11 +709,31 @@ export function ExecutiveView({
   // Against the goal or the baseline (whichever the switch says), to date: the gap sets the colour. In the period-end view the tile
   // shows the share of the whole period's reference reached instead, since a gap to a target that is still ahead is not a gap yet.
   const refOf = (r: { expected: number; baseline: number }) => (baseOn ? r.baseline : r.expected);
-  const geoRows = ((geo?.rows ?? []) as Array<{ code: string; kind: string; actual: number; expected: number; baseline: number; delta: number }>).filter(r => r.kind === "state");
+  const geoAll = ((geo?.rows ?? []) as GeoRowX[]).filter(r => r.kind === "state");
+  // One rep: the states they have clinics in, with only their clinics' numbers (clinic-level sums, like a cohort).
+  const geoScoped: GeoRowX[] = selRep
+    ? geoAll.flatMap(r => {
+        const m = r.rsms?.find(x => x.name === selRep);
+        if (!m || !m.cohorts) return [];
+        const parts = Object.values(m.cohorts);
+        return [{ ...r, actual: m.actual, expected: parts.reduce((t, c) => t + c.expected, 0), baseline: parts.reduce((t, c) => t + c.baseline, 0), clinics: m.clinics, cohorts: m.cohorts, rsms: [m] }];
+      })
+    : geoAll;
+  // One cohort: each state's clinic-level sums (the clinics' own goals and baselines), not the top-down state allocation.
+  const geoRows = mapCohort === "all"
+    ? geoScoped
+    : geoScoped.flatMap(r => {
+        const c = r.cohorts?.[mapCohort];
+        return c && c.clinics > 0 ? [{ ...r, actual: c.actual, expected: c.expected, baseline: c.baseline, clinics: c.clinics }] : [];
+      });
   const states = new Map<string, number>(
-    geoRows.length ? geoRows.map(r => [r.code, r.actual - refOf(r)]) : baseOn ? [] : p.topStates.map(s => [s.state, s.value]),
+    geoRows.length ? geoRows.map(r => [r.code, r.actual - refOf(r)]) : mapCohort !== "all" || selRep || baseOn ? [] : p.topStates.map(s => [s.state, s.value]),
   );
   const reached = new Map<string, number>(geoRows.filter(r => refOf(r) > 0).map(r => [r.code, (r.actual / (refOf(r) * wScale)) * 100]));
+  // The share view: each state's part of the chosen cohort's revenue (of all clinics' revenue when no cohort is chosen).
+  const mapTotal = geoRows.reduce((t, r) => t + r.actual, 0);
+  const shares = new Map<string, number>(geoRows.map(r => [r.code, mapTotal > 0 ? (r.actual / mapTotal) * 100 : 0]));
+  const maxShare = Math.max(0.0001, ...shares.values());
   const worst = [...states.values()].reduce((m, v) => Math.min(m, v), 0);
   const best = [...states.values()].reduce((m, v) => Math.max(m, v), 0);
   // Shade by size of the gap: deeper red for bigger shortfalls, deeper green for bigger leads.
@@ -629,6 +741,11 @@ export function ExecutiveView({
     const share = v < 0 ? v / (worst || -1) : v / (best || 1);
     const a = 0.25 + 0.75 * Math.min(1, Math.sqrt(share));
     return { background: `color-mix(in srgb, ${v < 0 ? BAD : GOOD} ${Math.round(a * 100)}%, var(--vw-white))`, color: a > 0.55 ? "var(--vw-white)" : "var(--text-primary)" };
+  };
+
+  const shareColor = (v: number) => {
+    const a = 0.15 + 0.85 * Math.sqrt(v / maxShare);
+    return { background: `color-mix(in srgb, var(--vw-blue) ${Math.round(a * 100)}%, var(--vw-white))`, color: a > 0.55 ? "var(--vw-white)" : "var(--text-primary)" };
   };
 
   const repRows = ((reps ?? []) as Array<{ name: string; actual: number; expected: number; baseline: number; delta: number; clinics: number }>)
@@ -825,35 +942,80 @@ export function ExecutiveView({
 
       <div className="ev-split">
         <div className="ev-card" style={{ padding: "18px 20px" }} data-tour="ov-map">
-          <div className="ev-sectitle">Revenue gap by state</div>
-          <div className="ev-secsub" style={{ marginTop: 3 }}>{tab.label}, against {refName}{el ? " to date" : ": share of the whole period's " + refName + " reached, coloured by the gap to date"}. Darker means a bigger gap.</div>
-          <div className="ev-map">
+          <div className="ev-maphead">
+            <div style={{ minWidth: 0 }}>
+              <div className="ev-sectitle">Revenue gap by state</div>
+              <div className="ev-secsub" style={{ marginTop: 3 }}>
+                {mapMode === "share"
+                  ? `Each state's share of ${selRep ? selRep + "'s " : ""}${mapCohort === "all" ? (selRep ? "" : "all clinics' ") : (COHORTS[mapCohort] ?? "").toLowerCase() + " "}revenue, ${tab.label.toLowerCase()}. Darker means a bigger share.`
+                  : `${tab.label}, ${selRep ? selRep + "'s clinics, " : ""}${mapCohort === "all" ? "" : (COHORTS[mapCohort] ?? "").toLowerCase() + ", "}against ${refName}${mapCohort === "all" && !selRep ? "" : " (each clinic's own)"}${el ? " to date" : ": share of the whole period's " + refName + " reached, coloured by the gap to date"}. Darker means a bigger gap.`}
+              </div>
+            </div>
+            <div className="ev-mapctl">
+              {selRep ? <button type="button" className="ev-repchip" onClick={() => setSelRep(null)} title="Show every rep again">{selRep} ✕</button> : null}
+              <select value={mapCohort} onChange={e => setMapCohort(e.target.value)} aria-label="Clinic cohort shown on the map">
+                <option value="all">All clinics</option>
+                {Object.entries(COHORTS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+              <div className="ev-mapseg" role="group" aria-label="Map shows">
+                <button type="button" className={mapMode === "gap" ? "on" : ""} onClick={() => setMapMode("gap")}>Gap</button>
+                <button type="button" className={mapMode === "share" ? "on" : ""} onClick={() => setMapMode("share")}>Share</button>
+              </div>
+            </div>
+          </div>
+          <div className="ev-map" onMouseLeave={() => setTip(null)}>
             {Object.entries(TILES).map(([code, [c, r]]) => {
               const v = states.get(code);
+              const known = geoScoped.some(g => g.code === code);
+              const share = shares.get(code);
+              const style = mapMode === "share" ? (share !== undefined ? shareColor(share) : {}) : v !== undefined ? tileColor(v) : {};
+              const text = mapMode === "share" ? (share === undefined ? "" : `${share.toFixed(share < 10 ? 1 : 0)}%`) : v === undefined ? "" : el || !reached.has(code) ? money(v) : pct(reached.get(code)!);
               return (
-                <div key={code} className="ev-tile" style={{ gridColumn: c + 1, gridRow: r + 1, ...(v !== undefined ? tileColor(v) : {}) }}>
+                <div
+                  key={code}
+                  className={`ev-tile${known ? " hov" : ""}`}
+                  style={{ gridColumn: c + 1, gridRow: r + 1, ...style }}
+                  onMouseEnter={known ? e => { setWantMix(true); setTip({ code, x: e.clientX, y: e.clientY }); } : undefined}
+                  onMouseMove={known ? e => setTip({ code, x: e.clientX, y: e.clientY }) : undefined}
+                >
                   <span className="c">{code}</span>
-                  <span className="n">{v === undefined ? "" : el || !reached.has(code) ? money(v) : pct(reached.get(code)!)}</span>
+                  <span className="n">{text}</span>
                 </div>
               );
             })}
           </div>
+          {tip && geoScoped.find(g => g.code === tip.code) ? <StateTip code={tip.code} row={geoScoped.find(g => g.code === tip.code)!} sel={mapCohort} mix={mix} x={tip.x} y={tip.y} hideReps={false} /* marketing logins do not exist on this branch; hide the RSM list for them once they do */ /> : null}
           <div className="ev-legend">
-            <span><i style={{ background: BAD }} />Behind {refName}</span>
-            <span><i style={{ background: GOOD }} />Ahead of {refName}</span>
-            <span><i style={{ background: "var(--vw-gray-05)", border: "1px solid var(--vw-gray-10)" }} />No orders</span>
+            {mapMode === "share" ? (
+              <span><i style={{ background: "var(--vw-blue)" }} />Bigger share of revenue</span>
+            ) : (
+              <>
+                <span><i style={{ background: BAD }} />Behind {refName}</span>
+                <span><i style={{ background: GOOD }} />Ahead of {refName}</span>
+              </>
+            )}
+            <span><i style={{ background: "var(--vw-gray-05)", border: "1px solid var(--vw-gray-10)" }} />{mapCohort === "all" && !selRep ? "No orders" : selRep ? "No clinics of this rep" : "None in this cohort"}</span>
           </div>
         </div>
         {repRows.length ? (
           <div className="ev-card ev-team" data-tour="ov-team">
             <div className="ev-sectitle">Team performance</div>
-            <div className="ev-note" style={{ marginTop: 4, maxWidth: 640 }}>Revenue against each rep's own {refName}, {tab.label.toLowerCase()} ({shortDate(p.start)} – {shortDate(p.end)}). Bars run to ±50% of the {refName} to date{el ? "" : "; the figure is the share of the whole period's " + refName + " reached"}.</div>
+            <div className="ev-note" style={{ marginTop: 4, maxWidth: 640 }}>Revenue against each rep's own {refName}, {tab.label.toLowerCase()} ({shortDate(p.start)} – {shortDate(p.end)}). Bars run to ±50% of the {refName} to date{el ? "" : "; the figure is the share of the whole period's " + refName + " reached"}. Click a rep to show only their states on the map.</div>
             <div className="ev-team-head"><div>Rep</div><div style={{ textAlign: "right" }}>Clinics</div><div>Against {refName}</div><div style={{ textAlign: "right" }}>{el ? `vs ${refName}` : "of period"}</div></div>
             {repRows.map(r => {
               const w = (Math.min(Math.abs(r.pc), 50) / 50) * 50;
               const pos = r.pc >= 0;
               return (
-                <div className="ev-team-row" key={r.name}>
+                <div
+                  className={`ev-team-row clickable${selRep === r.name ? " on" : ""}`}
+                  key={r.name}
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={selRep === r.name}
+                  title={selRep === r.name ? "Click to show every rep on the map" : `Show ${r.name}'s states on the map`}
+                  onClick={() => setSelRep(cur => (cur === r.name ? null : r.name))}
+                  onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelRep(cur => (cur === r.name ? null : r.name)); } }}
+                >
                   <div className="nm">{r.name}</div>
                   <div className="cl">{int(r.clinics)}</div>
                   <div className="ev-bar"><div className="mid" /><div className="fill" style={{ left: `${pos ? 50 : 50 - w}%`, width: `${w}%`, background: tone(r.pc) }} /></div>
