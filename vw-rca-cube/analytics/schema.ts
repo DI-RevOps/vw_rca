@@ -34,8 +34,10 @@ const schema = defineSchema({
   // Actual revenue per clinic cohort per day (current window only).
   cohortDaily: defineTable({
     date: v.string(),
-    cohort: v.string(), // churned | new | retained_top20 | retained_rest | reactivated
+    cohort: v.string(), // churned | new | retained_top20 | retained_rest | lapsing | reactivated
     revenue: v.number(),
+    // Set on rows for a past window: the month-end whose labels group the clinics (clinicLabels.ts). Absent = current windows.
+    labelDate: v.optional(v.string()),
     // Refresh generation; readers only see rows from the current one.
     gen: v.optional(v.number()),
   })
@@ -47,6 +49,8 @@ const schema = defineSchema({
     cohort: v.string(),
     rates: v.array(v.number()), // expected revenue per calendar day, by weekday 0=Sun
     clinics: v.number(),
+    // As on cohortDaily: the label date for a past window; absent = current windows.
+    labelDate: v.optional(v.string()),
     // Refresh generation; readers only see rows from the current one.
     gen: v.optional(v.number()),
   })
@@ -166,6 +170,14 @@ const schema = defineSchema({
     life: v.optional(v.string()),
     typicalGap: v.optional(v.number()),
     ownBaseline: v.optional(v.boolean()),
+    // Labels per window (2026-11, analytics/clinicLabels.ts): the label at each month-end the window can show, as short
+    // codes keyed by date; this month's company Top 20% list: the clinic's last-12-months revenue and rank, the list
+    // size and the smallest revenue still on it (same on every row).
+    labelAt: v.optional(v.record(v.string(), v.string())),
+    t12Revenue: v.optional(v.number()),
+    tierRank: v.optional(v.number()),
+    tierCount: v.optional(v.number()),
+    tierLine: v.optional(v.number()),
     // DEPRECATED, never written or read (Power BI Note import removed
     // 2026-10-12). Kept optional so rows from older refresh generations
     // still validate until they are pruned.
@@ -183,6 +195,22 @@ const schema = defineSchema({
     .index("by_gen", ["gen"])
     // Scoped reads (a rep's or team lead's own clinics) so drill() does not
     // have to read the whole table to filter it in memory.
+    .index("by_gen_sales", ["gen", "sales"])
+    .index("by_gen_lead", ["gen", "teamLead"]),
+
+  // Cohort movement, last 12 months (2026-11-20, analytics/cohortHistory.ts, cohortFlow.ts): every clinic with a label at a
+  // month-end in the last 12 months (clinicMeta's clinics plus those that went quiet earlier), its label codes by date
+  // and its revenue by month ("YYYY-MM", current month to date).
+  cohortHistory: defineTable({
+    clinic: v.string(),
+    name: v.string(),
+    sales: v.string(),
+    teamLead: v.string(),
+    labelAt: v.record(v.string(), v.string()),
+    rev: v.record(v.string(), v.number()),
+    gen: v.optional(v.number()),
+  })
+    .index("by_gen", ["gen"])
     .index("by_gen_sales", ["gen", "sales"])
     .index("by_gen_lead", ["gen", "teamLead"]),
 
@@ -261,6 +289,10 @@ const schema = defineSchema({
     /** The company rolling P75 for the period (the old goal), kept as a benchmark. */
     p75Revenue: v.optional(v.number()),
     p75Orders: v.optional(v.number()),
+    /** METRIC_DEFINITIONS.md A11: this period's share of the year's goal weights, and the baseline of its days outside the
+     * target year. Existing goal = (target - new-business goal) x curveShare + outBase, re-based at read time. */
+    curveShare: v.optional(v.number()),
+    outBase: v.optional(v.number()),
     gen: v.optional(v.number()),
   })
     .index("by_gen", ["gen"])
@@ -560,6 +592,9 @@ const schema = defineSchema({
     // even when it reads only one rep's or team lead's clinics.
     baseRevAll: v.optional(v.number()),
     baseOrdersAll: v.optional(v.number()),
+    /** Baseline day counts per weekday (Sun..Sat) and the window days whose weight is not 1 (METRIC_DEFINITIONS.md A4–A5). */
+    baselineCounts: v.optional(v.array(v.number())),
+    baselineWeights: v.optional(v.array(v.object({ d: v.string(), w: v.number() }))),
     error: v.optional(v.string()),
     requestedAt: v.optional(v.number()),
   }).index("by_key", ["key"]),
@@ -649,12 +684,47 @@ const schema = defineSchema({
     orderedAfter: v.boolean(),
   }).index("by_clinic", ["clinic"]),
 
+  // Momentum tile: one row, the anomaly consensus read of company revenue + its drivers (snapshot build step,
+  // analytics/momentum.ts; rules: METRIC_DEFINITIONS.md §8). Company / state / rep totals only.
+  momentum: defineTable({
+    key: v.string(),
+    asOf: v.string(),
+    builtAt: v.number(),
+    data: v.any(),
+  }),
+
   // First order date per product family (snapshot build step, analytics/familyLaunch.ts): drives "new product releases".
   familyLaunch: defineTable({
     family: v.string(),
     firstOrder: v.string(),
     orders: v.number(),
   }).index("by_family", ["family"]),
+
+  // New product launches (2026-11-24, analytics/launchTracker.ts): daily orders and revenue per tracked family and the company's
+  // daily orders (kind "company"), with the clinics that tried each launch. Rebuilt with each daily snapshot.
+  launchTracker: defineTable({
+    family: v.string(),
+    kind: v.string(), // launch | reference | company
+    parent: v.optional(v.string()),
+    launch: v.optional(v.string()),
+    leadership: v.optional(v.boolean()),
+    // relaunch: the first launch date (weeks of its history), orders dated before the official launch date (ignored)
+    relaunch: v.optional(v.boolean()),
+    firstDate: v.optional(v.string()),
+    preOrders: v.optional(v.number()),
+    days: v.array(v.object({ d: v.string(), o: v.number(), r: v.number() })),
+    tried: v.optional(v.number()),
+    hadParent: v.optional(v.number()),
+    eligible: v.optional(v.number()),
+  }).index("by_family", ["family"]),
+
+  // Orders by test version (raw test_name, which keeps "2.0" and "Male") and its cleaned name (= the family), by day, for new launches,
+  // relaunches and variants (2026-11-25, analytics/productVersions.ts). name "__company" holds the company's daily orders.
+  productVersions: defineTable({
+    name: v.string(),
+    base: v.string(),
+    days: v.array(v.object({ d: v.string(), o: v.number() })),
+  }).index("by_base", ["base"]),
 
   // Clinics still ordering a family but below what their baseline expects, or flagged DECLINING (same rule as the scorecard's
   // product lists), rebuilt with familyStops after each refresh (analytics/familyStops.ts).

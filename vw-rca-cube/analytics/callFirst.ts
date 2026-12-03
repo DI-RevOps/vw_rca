@@ -10,7 +10,8 @@ export function inCallFirstWindow(daysSinceLast: number | null, churned: boolean
 
 /**
  * The extra chip on the Call-first list: the clinics on the At-risk card (analytics/atRisk.ts) that are in the scorecard's "Active, top 20%"
- * group (`retained_top20`: the top fifth of all active clinics, company-wide, by baseline; set in refresh.ts), whatever health flags they carry.
+ * group as of today (`retained_top20`: active, established clinics on the company's last-12-months Top 20% list, analytics/clinicLabels.ts;
+ * the caller passes the label at the data-through date, not a past tab's), whatever health flags they carry.
  * Slow, small buyers would not move revenue, so the chip is a short, valuable call list; the At-risk card itself still counts every at-risk
  * clinic. It uses the scorecard's own group so the tag on a clinic, the card and the chip agree (a rep's own top 20% is a different bar).
  */
@@ -21,6 +22,8 @@ export function onCallFirstTag(tag: string, clinic: string, health: readonly str
 }
 
 /** The at-risk clinics that are in the scorecard's Active top 20% group. */
-export function topCohortAtRisk(rows: ReadonlyArray<{ clinic: string; cohort: string }>, atRisk: ReadonlySet<string>): Set<string> {
-  return new Set(rows.filter(r => r.cohort === TOP20_COHORT && atRisk.has(r.clinic)).map(r => r.clinic));
+export function topCohortAtRisk(rows: ReadonlyArray<{ clinic: string; cohort: string; onList?: boolean }>, atRisk: ReadonlySet<string>): Set<string> {
+  // A Lapsing clinic is no longer in the retained_top20 cohort (it is late), but one on the company list is still a top clinic: nearly every
+  // at-risk top clinic is Lapsing, so without `onList` the chip would be empty.
+  return new Set(rows.filter(r => (r.cohort === TOP20_COHORT || (r.cohort === "lapsing" && r.onList)) && atRisk.has(r.clinic)).map(r => r.clinic));
 }

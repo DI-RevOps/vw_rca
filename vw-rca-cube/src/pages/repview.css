@@ -617,6 +617,26 @@ i.good { background: var(--vw-success); } i.watch { background: #f0a83c; } i.bad
   .rv-cc-stats, .rv-cc-tables { grid-column: 1 / -1; }
 }
 
+/* Standing (2026-11, analytics/clinicLabels.ts): why the clinic has its label, any move, the last 12 months of labels. */
+.rv-cc-standing { grid-column: 1 / -1; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--vw-gray-10); border-radius: 8px; }
+.rv-standing-move { margin-top: 6px; font-size: 13px; font-weight: 500; color: var(--vw-ink); }
+.rv-standing-move.rv-move-up { color: var(--vw-success); }
+.rv-standing-move.rv-move-down { color: var(--vw-error); }
+.rv-standing-facts { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12px; line-height: 1.45; color: var(--vw-gray-60); }
+.rv-standing-hist { margin-top: 10px; }
+.rv-standing-strip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; height: 12px; max-width: 520px; }
+.rv-standing-strip i { display: block; border-radius: 2px; }
+.rv-standing-key { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 11px; color: var(--vw-gray-60); }
+.rv-standing-key i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+
+/* Moves in the clinic list: a chip in the Cohort cell and a light row tint. */
+.rv-move { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; font-size: 11px; font-weight: 500; white-space: nowrap; }
+.rv-move-up { color: var(--vw-success); background: color-mix(in srgb, var(--vw-success) 12%, transparent); }
+.rv-move-down { color: var(--vw-error); background: color-mix(in srgb, var(--vw-error) 12%, transparent); }
+.rv-tr-up > td { background: color-mix(in srgb, var(--vw-success) 6%, transparent); }
+.rv-tr-down > td { background: color-mix(in srgb, var(--vw-error) 6%, transparent); }
+.rv-move-select { border-color: var(--vw-blue); }
+
 /* Inside a clinic list the table can be wider than the visible area; keep the expanded card at the visible width and in view. */
 .rca-drill .rca-table-wrap { container-type: inline-size; }
 .rca-drill .rca-table-wrap .rv-expand-card { width: calc(100cqw - 32px); position: sticky; left: 0; box-sizing: border-box; }
@@ -941,3 +961,87 @@ button.rv-wp-pil.sel{background:#e0e9ff;box-shadow:inset 3px 0 0 #1d4ed8}
 .rv-news-pages { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .rv-news-page { font-size: 10px; letter-spacing: .06em; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--vw-gray-30, #d1d5db); color: var(--vw-gray-60); background: transparent; }
 .rv-news-page[data-page="overview"] { border-color: var(--brand, #1f4fd8); color: var(--brand, #1f4fd8); }
+
+/* Week plan: "Do these first" and "If you follow this plan" (2026-11-20). */
+.rv-wp-first ol { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 4px; }
+.rv-wp-first li b { font-weight: 600; }
+.rv-wp-imp { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; }
+.rv-wp-imp th { text-align: left; font-weight: 500; color: #6b7280; padding: 4px 8px 4px 0; border-bottom: 1px solid #e5e7eb; }
+.rv-wp-imp td { padding: 5px 8px 5px 0; border-bottom: 1px solid #f3f4f6; font-variant-numeric: tabular-nums; }
+.rv-wp-imp td.g { color: #15803d; font-weight: 600; }
+.rv-wp-impcells { margin: 10px 0 4px; padding-left: 18px; display: grid; gap: 3px; font-size: 13px; }
+.rv-wp-growth { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 9px; font-size: 11px; font-style: normal; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; vertical-align: 1px; }
+
+/* My week plan: sections that move and fold, queue filters, per-action impact (2026-11-20). */
+.rv-wp-sec { position: relative; }
+.rv-wp-sec.is-folded { padding-top: 10px; padding-bottom: 10px; }
+.rv-wp-sech { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.rv-wp-sech h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.rv-wp-tools { display: inline-flex; gap: 4px; flex: none; }
+.rv-wp-tools button { border: 1px solid var(--vw-gray-15); background: var(--vw-white); border-radius: 6px; padding: 2px 8px; font-size: 11px; color: var(--vw-gray-60); cursor: pointer; }
+.rv-wp-tools button:disabled { opacity: .35; cursor: default; }
+.rv-wp-tools button:hover:not(:disabled) { border-color: var(--vw-blue); color: var(--vw-ink); }
+.rv-wp-sec > .rv-wp-ks { margin: 6px 0 0; }
+.rv-wp-sec .rv-plan-grid { margin-top: 12px; }
+.rv-wp-sec .rv-plan-grid .rv-wp-card { margin-bottom: 0; }
+.rv-wp-sec .rv-wp-kpis { margin: 12px 0 0; }
+.rv-wp-sec .rv-hours-key { margin: 10px 0 8px; }
+.rv-wp-firstl { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 4px; }
+.rv-wp-firstl li b { font-weight: 600; }
+.rv-wp-imp th.sel, .rv-wp-imp td.sel { background: #f5f8ff; color: #1d4ed8; padding-left: 8px; white-space: nowrap; }
+.rv-wp-growth.sug { background: #fff7ed; color: #9a3412; border-color: #fed7aa; }
+.rv-wp-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 21px 12px; }
+.rv-wp-filters select { border: 1px solid var(--vw-gray-15); border-radius: 6px; padding: 4px 8px; font: inherit; font-size: 13px; background: var(--vw-white); color: var(--vw-ink); }
+.rv-wp-chip { border: 1px solid var(--vw-gray-15); border-radius: 999px; padding: 3px 12px; font-size: 12px; background: var(--vw-white); color: var(--vw-gray-60); cursor: pointer; }
+.rv-wp-chip.on { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+.rv-plan-row { grid-template-columns: 44px minmax(0,1fr) 52px 84px 76px 96px; }
+.rv-wp-sec .rv-wp-pb.big { height: 10px; margin: 12px 0 6px; background: #e5e7eb; border-radius: 6px; overflow: hidden; }
+.rv-wp-sec .rv-wp-pb.big i { display: block; height: 100%; }
+.rv-plan-row.is-sel { box-shadow: inset 3px 0 0 #1d4ed8; background: #f5f8ff; }
+.rv-wp-impbtn { border: 1px solid var(--vw-gray-15); border-radius: 6px; background: var(--vw-white); padding: 3px 8px; font-size: 12px; color: var(--vw-gray-60); cursor: pointer; white-space: nowrap; }
+.rv-wp-impbtn.on, .rv-wp-impbtn:hover { border-color: #1d4ed8; color: #1d4ed8; }
+@media (max-width: 900px) {
+  .rv-plan-row { grid-template-columns: 36px minmax(0,1fr) 52px 72px 88px; }
+  .rv-plan-row > span:nth-child(5) { display: none; }
+}
+/* Week plan v2 (2026-11-20): dial tiles + gap at the top, actions that expand. */
+.rv-wp-dials { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 14px; }
+@media (max-width: 1000px) { .rv-wp-dials { grid-template-columns: 1fr; } }
+.rv-wp-dial { border: 1px solid var(--vw-gray-15); border-radius: var(--radius-lg); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.rv-wp-dial.is-total { background: #f8fafc; }
+.rv-wp-dial-v b { font-family: 'Roboto Mono', ui-monospace, monospace; font-size: 26px; font-weight: 500; }
+.rv-wp-dial-v span { font-size: 12px; color: var(--vw-gray-60); }
+.rv-wp-dial-bar { position: relative; height: 10px; background: #e5e7eb; border-radius: 6px; overflow: hidden; }
+.rv-wp-dial-bar i { position: absolute; top: 0; bottom: 0; }
+.rv-wp-dial-bar i.now { left: 0; background: #1d4ed8; }
+.rv-wp-dial-bar i.plan { background: #86efac; }
+.rv-wp-dial-s { font-size: 12px; color: var(--vw-gray-60); }
+.rv-wp-dial-s b.good { color: #15803d; }
+.rv-wp-dial-sel { font-size: 12px; color: #1d4ed8; background: #f5f8ff; border-radius: 6px; padding: 4px 8px; }
+.rv-wp-gap2 { margin-top: 16px; border-top: 1px solid var(--vw-gray-10); padding-top: 12px; }
+.rv-wp-gap2 h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+.rv-wp-gap2 .rv-wp-gapnums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.rv-wp-gap2 .rv-wp-gapnums span { display: block; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--vw-gray-60); }
+.rv-wp-gap2 .rv-wp-gapnums b { font-family: 'Roboto Mono', ui-monospace, monospace; font-size: 20px; font-weight: 500; }
+.rv-wp-gap2 .rv-wp-gapnums b.bad { color: #dc2626; }
+.rv-wp-gap2 .rv-wp-gapnums b.good, .rv-wp-gap2 .rv-wp-gapnums b.g { color: #16a34a; }
+.rv-plan-item.is-open { background: #fbfcff; }
+.rv-plan-row { cursor: pointer; }
+.rv-plan-pin { border: 1px solid var(--vw-gray-15); border-radius: 6px; background: var(--vw-white); padding: 3px 8px; font-size: 12px; color: var(--vw-gray-60); cursor: pointer; white-space: nowrap; }
+.rv-plan-pin.on { border-color: #1d4ed8; background: #1d4ed8; color: #fff; }
+.rv-plan-exp { padding: 10px 21px 16px 58px; border-bottom: 1px solid var(--vw-gray-10); cursor: default; }
+.rv-plan-exp-h { font-size: 14px; margin-bottom: 8px; }
+.rv-plan-exp-h b.g { color: #15803d; }
+.rv-plan-exp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.rv-plan-chip { border: 1px solid #bfdbfe; background: #eff6ff; color: #1e3a8a; border-radius: 999px; padding: 3px 10px; font-size: 12px; }
+.rv-plan-chip b { font-weight: 600; }
+.rv-wp-basis { margin: 6px 0; padding-left: 18px; display: grid; gap: 3px; font-size: 13px; }
+
+/* In plan / Out switch (2026-11-20) */
+.rv-plan-sw { display: inline-flex; align-items: center; gap: 6px; border: none; background: none; padding: 2px 0; cursor: pointer; color: var(--vw-gray-60); font-size: 12px; }
+.rv-plan-sw i { position: relative; width: 34px; height: 18px; border-radius: 999px; background: #d1d5db; transition: background .15s; flex: none; }
+.rv-plan-sw i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: left .15s; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+.rv-plan-sw.on i { background: #1d4ed8; }
+.rv-plan-sw.on i::after { left: 18px; }
+.rv-plan-sw.on { color: #1d4ed8; }
+.rv-plan-sw:focus-visible i { outline: 2px solid #1d4ed8; outline-offset: 2px; }

@@ -32,6 +32,9 @@ import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { ConvexHttpClient } from "convex/browser";
 import { Host, loadExport } from "./host";
+import { cubeStats, setCubeQueueTimeout } from "../analytics/cube";
+import { singleFlightShared } from "../analytics/singleflight";
+import { prewarm, restoreDrillCache, saveDrillCache, type WarmState } from "./prewarm";
 import { verifyPassword } from "../analytics/password";
 import { checkJira } from "../analytics/jira";
 import { CamDenied, guardCamCall } from "./camGuard";
@@ -61,6 +64,18 @@ const SNAP = path.join(DATA_DIR, "snapshot");
 type Loaded = { host: Host; builtAt: number; dataThrough: string | null; rows: Record<string, number>; total?: number };
 let current: Loaded | null = null;
 let building: { startedAt: number; done: Promise<void> } | null = null;
+const warm: WarmState = { running: false, steps: [] };
+const CACHE_FILE = () => path.join(path.dirname(SNAP), "drill-cache.json");
+/** Warm the cache for the snapshot now being served (fire and forget), then save it so a restart keeps it. */
+function warmCurrent() {
+  const snap = current;
+  if (!snap || process.env.DISABLE_PREWARM === "1") return;
+  // Periods are counted from the data's last day, not today's date: a month with no data yet has nothing to warm.
+  void prewarm(snap.host, warm, snap.dataThrough ?? undefined).then(() => {
+    if (current === snap) saveDrillCache(snap.host, snap.builtAt, CACHE_FILE());
+  });
+}
+
 let lastBuild: { ok: boolean; at: number; secs?: number; error?: string } | null = null;
 
 // ---- Convex bridge (app state: rep sessions) ------------------------------------------
@@ -140,6 +155,9 @@ function runBuilder(mode: Mode = "daily"): Promise<{ secs: number }> {
     child.stderr.on("data", d => (log += d));
     child.on("exit", code => {
       if (code !== 0) return reject(new Error(`builder exited ${code}: ${log.slice(-400)}`));
+      // Best-effort steps (momentum, fz scores, family stops…) log "<step> failed: …" and the build still succeeds:
+      // surface those lines, or a step can fail silently for days.
+      for (const line of log.split("\n")) if (/^[\w ]+ failed: /.test(line)) console.error(`builder: ${line.slice(0, 300)}`);
       resolve({ secs: Math.round((Date.now() - t0) / 1000) });
     });
   });
@@ -175,6 +193,7 @@ async function doRebuild(): Promise<void> {
     if (fs.existsSync(SNAP)) fs.renameSync(SNAP, SNAP + ".old");
     fs.renameSync(SNAP + ".new", SNAP);
     current = next;
+    warmCurrent();
     lastBuild = { ok: true, at: Date.now(), secs };
     fs.rmSync(SNAP + ".old", { recursive: true, force: true });
   } catch (e) {
@@ -194,7 +213,8 @@ function startTunnel() {
     const child = spawn(bin, ["tunnel", "--no-autoupdate", "--url", `http://localhost:${PORT}`], { stdio: ["ignore", "pipe", "pipe"] });
     let announced = false;
     const onData = async (d: Buffer) => {
-      const m = String(d).match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/);
+      // cloudflared also prints https://api.trycloudflare.com in its own error messages: that is never our address.
+      const m = String(d).match(/https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com/);
       if (!m || announced) return;
       announced = true;
       console.log("tunnel up:", m[0]);
@@ -257,7 +277,7 @@ function cors(req: http.IncomingMessage, res: http.ServerResponse) {
 // Compressed answers (2026-11-06): a whole-team Rep view book is ~1.6 MB of JSON; brotli (quality 4) makes it ~90 KB
 // in ~6 ms, which matters on the tunnel's upload leg. Only when the client says it accepts it; small answers go as-is.
 const accepts = new WeakMap<http.ServerResponse, string>();
-function send(res: http.ServerResponse, status: number, body: unknown) {
+function send(res: http.ServerResponse, status: number, body: unknown): number {
   const raw = Buffer.from(JSON.stringify(body));
   const ae = accepts.get(res) ?? "";
   const vary = res.getHeader("vary");
@@ -272,6 +292,15 @@ function send(res: http.ServerResponse, status: number, body: unknown) {
   }
   res.writeHead(status, headers);
   res.end(out);
+  return raw.length;
+}
+
+/** Calls slower than this are logged with their time and answer size (name, window and scope only; never the password). */
+const SLOW_RPC_MS = 1_500;
+function logSlow(name: string, args: Record<string, unknown>, ms: number, bytes: number, ok: boolean) {
+  if (ms < SLOW_RPC_MS && ok) return;
+  const where = [args.periodId, args.sales ?? args.scope ?? args.team].filter(x => typeof x === "string").join(" · ");
+  console.log(`rpc ${ok ? "slow" : "failed"}: ${name} ${ms}ms ${(bytes / 1024).toFixed(0)}KB${where ? ` · ${where}` : ""}`);
 }
 
 /** A problem with the request itself: answered with a clean 4xx instead of a 500 carrying an internal message. */
@@ -328,6 +357,7 @@ const server = http.createServer(async (req, res) => {
         snapshot: current && (admin ? { builtAt: current.builtAt, dataThrough: current.dataThrough, rows: current.rows } : { builtAt: current.builtAt, dataThrough: current.dataThrough }),
         building: building && { startedAt: building.startedAt },
         lastBuild: lastBuild && (admin ? lastBuild : { ok: lastBuild.ok, at: lastBuild.at }),
+        ...(admin ? { cube: { ...cubeStats(), shared: singleFlightShared() }, warm } : {}),
       });
     }
     // Credential check for "Raise a question" -> Jira: who the token is, whether the project and issue type exist. Creates nothing.
@@ -398,6 +428,7 @@ const server = http.createServer(async (req, res) => {
         } else if (s) await mirrorInto(current.host.db, cred, s);
       }
       let value: unknown;
+      const t0 = Date.now();
       try {
         if (camCalls && camMerge) {
           // One run per paired rep (a few at a time), merged into one answer.
@@ -411,9 +442,12 @@ const server = http.createServer(async (req, res) => {
         // Only guesses at the shared team password count: rep tokens are random and unguessable, and an office of reps behind one
         // address with expired sessions must not lock each other out.
         if (!cred.startsWith("rs:") && e instanceof Error && e.message.startsWith("Not authorized")) noteFail(client);
+        logSlow(name, args, Date.now() - t0, 0, false);
         throw e;
       }
-      return send(res, 200, { value: value === undefined ? null : value });
+      const bytes = send(res, 200, { value: value === undefined ? null : value });
+      logSlow(name, args, Date.now() - t0, bytes, true);
+      return;
     }
     send(res, 404, { error: "not found" });
   } catch (e) {
@@ -434,10 +468,26 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+// A Cube request that timed out can leave a stray TimeoutError nobody awaits; it must not take the whole service down.
+for (const evt of ["unhandledRejection", "uncaughtException"] as const) {
+  process.on(evt, (e: unknown) => {
+    const name = (e as { name?: string } | null)?.name;
+    if (name === "TimeoutError" || name === "AbortError") return void console.error(`ignored an abandoned ${name}`);
+    console.error(`${evt}:`, e);
+    process.exit(1);
+  });
+}
+
 if (process.argv[1]?.endsWith("server.ts")) {
+  setCubeQueueTimeout(60_000); // this process answers people; the builder child (own process) keeps waiting as long as it needs
   if (fs.existsSync(path.join(SNAP, "meta.json")) || fs.existsSync(SNAP)) {
     current = await loadSnapshot(SNAP);
     console.log(`snapshot loaded (dataThrough ${current.dataThrough})`);
+    const back = restoreDrillCache(current.host, current.builtAt, CACHE_FILE());
+    if (back) console.log(`drill cache restored (${back} entries)`);
+    warmCurrent();
+    // Save what users have filled in since, every 5 minutes, so a restart does not lose it.
+    setInterval(() => { if (current && !warm.running) saveDrillCache(current.host, current.builtAt, CACHE_FILE()); }, 300_000).unref();
   } else {
     console.log("no snapshot yet; POST /admin/rebuild to build one");
   }

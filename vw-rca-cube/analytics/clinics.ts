@@ -3,6 +3,7 @@ import { internalQuery, type QueryCtx } from "./_generated/server";
 import { loadCfg } from "./config";
 import { isCompanyLead, isTeamScope, teamOf } from "./scope";
 import { ACTIVE_COHORTS } from "./lifecycle";
+import { decodeLabel, labelDateOf, lifeIn, moveOf, onListOf, windowDates } from "./clinicLabels";
 import { goalFactors } from "./baseline";
 import {
   addDays,
@@ -51,7 +52,30 @@ export type ClinicRow = {
   country: string;
   teamLead: string;
   sales: string;
+  /** The clinic's label as of this window's end (analytics/clinicLabels.ts). */
   cohort: string;
+  /** Its label at the end of the window before (previous month / quarter); undefined for "all" or no history. */
+  prevCohort?: string;
+  /** The label as of the data-through date (refresh time), whatever window is open: today's actions (Call-first) use it. */
+  cohortNow?: string;
+  /** On the company Top 20% list as of the data-through date (a Lapsing clinic leaves the Top 20% cohort but stays on the list). */
+  onListNow?: boolean;
+  /** On the Top 20% list as of this window's end. */
+  onListAt?: boolean;
+  /** Lifecycle shown in this window (label then, for a past window); `life` stays today's status for at-risk. */
+  lifeAt?: string;
+  /** up / down / neutral when the label changed since the window before (analytics/clinicLabels.ts moveOf). */
+  move?: "up" | "down" | "neutral" | null;
+  /** This month's company Top 20% list: last-12-months revenue, rank (1 = largest), list size, smallest revenue on it. */
+  t12Revenue?: number;
+  tierRank?: number;
+  tierCount?: number;
+  tierLine?: number;
+  /** Median calendar days between orders (lifecycle threshold input); lifetime revenue. */
+  typicalGap?: number;
+  lifetimeRevenue?: number;
+  /** The label at each stored month-end, oldest first (the clinic card's history strip). */
+  labelHistory?: Array<{ date: string; cohort: string }>;
   /** New-logo risk groups the clinic falls into (level 2 under new clinics). */
   newGroups: string[];
   /** First order this calendar year (analytics/lifecycleRules.ts). */
@@ -267,6 +291,7 @@ type ClinicMetaRow = {
   bdSinceLastOrder?: number;
   p90GapBd?: number;
   life?: string;
+  labelAt?: Record<string, string>;
 };
 
 /**
@@ -382,6 +407,8 @@ export async function clinicHealthMap(
   );
   const out = new Map<string, string[]>();
   if (!ready) return out;
+  // Same window rule as drill(): a past window's Churned / Lost follows the clinic's label then.
+  const at = labelDateOf(periodId, cutoff);
   for (const m of meta) {
     const perf = byClinic.get(m.clinic);
     if (!perf) continue;
@@ -400,7 +427,7 @@ export async function clinicHealthMap(
           touchDataAvailable: m.touchDataAvailable ?? false,
           medianGapBd: m.medianGapBd,
           bdSinceLastOrder: m.bdSinceLastOrder,
-          life: m.life,
+          life: lifeIn(m.labelAt, m.life, at, cutoff),
         },
         perf,
       ),
@@ -465,6 +492,15 @@ export async function drill(
   // drill() by ~30x and was needed to keep it under Convex's 1s budget.
   const dowCounts = [0, 0, 0, 0, 0, 0, 0];
   for (const d of days) dowCounts[dow(d)]++;
+  // Label per window (analytics/clinicLabels.ts): the label at this window's end, and at the end of the window before
+  // it (month vs month, quarter vs quarter; weeks and days by their month). Rows from before labels were stored keep
+  // their single refresh-time cohort.
+  const wDates = windowDates(args.periodId, days[days.length - 1], cfg.currentEnd);
+  const labelIn = (m: { cohort: string; labelAt?: Record<string, string> }) => decodeLabel(m.labelAt?.[wDates.at]) ?? m.cohort;
+  const labelBefore = (m: { labelAt?: Record<string, string> }) => (wDates.before ? decodeLabel(m.labelAt?.[wDates.before]) : undefined);
+  // Lifecycle shown in this window: today's status for the current windows, the label then for a past one, so the label,
+  // the Churned / Lost badge and the scorecard's churn count agree (2026-11-20). At-risk and Call-first stay on today's.
+  const lifeHere = (m: { labelAt?: Record<string, string>; life?: string }) => lifeIn(m.labelAt, m.life, wDates.at, cfg.currentEnd);
 
   // Scoped read: a rep's or team lead's own clinics come straight off an
   // index instead of reading the whole table and filtering in memory (which
@@ -565,7 +601,8 @@ export async function drill(
     if (args.teamLead && (m.teamLead ?? "—") !== args.teamLead) continue;
     if (args.sales && (m.sales ?? "—") !== args.sales) continue;
     // "active" is the grouped lifecycle stage (retained top 20% + the rest); see lifecycle.ts
-    if (lens === "cohort" && (args.key === "active" ? !ACTIVE_COHORTS.includes(m.cohort as never) : m.cohort !== args.key)) continue;
+    const cohort = labelIn(m);
+    if (lens === "cohort" && (args.key === "active" ? !ACTIVE_COHORTS.includes(cohort as never) : cohort !== args.key)) continue;
     if (lens === "state") {
       const inSet = stateKeys.has(m.state);
       if (exclude ? inSet : !inSet) continue;
@@ -621,7 +658,7 @@ export async function drill(
     // report). Keep the row (at $0/$0) for anything already tagged "new" so
     // funnel classification always sees it, regardless of the window.
     const baselineWeekly = m.rev.reduce((t: number, x: number) => t + x, 0);
-    if (expected === 0 && actual === 0 && !(m.newGroups ?? []).length && !(args.keepBaselined && (baselineWeekly > 0 || m.cohort === "reactivated" || m.cohort === "churned" || m.cohort === "new" || m.isNew))) continue;
+    if (expected === 0 && actual === 0 && !(m.newGroups ?? []).length && !(args.keepBaselined && (baselineWeekly > 0 || ["reactivated", "churned", "new"].some(c => c === m.cohort || c === cohort) || m.isNew))) continue;
 
     const baseAov = m.baseOrders ? m.baseRev / m.baseOrders : 0;
 
@@ -655,7 +692,7 @@ export async function drill(
         touchDataAvailable: m.touchDataAvailable ?? false,
         medianGapBd: m.medianGapBd,
         bdSinceLastOrder: m.bdSinceLastOrder,
-        life: m.life,
+        life: lifeHere(m),
       },
       {
         actual,
@@ -711,10 +748,25 @@ export async function drill(
       country: m.country ?? "—",
       teamLead: m.teamLead ?? "—",
       sales: m.sales,
-      cohort: m.cohort,
+      cohort,
+      prevCohort: labelBefore(m),
+      move: moveOf(labelBefore(m), decodeLabel(m.labelAt?.[wDates.at])),
+      t12Revenue: m.t12Revenue,
+      tierRank: m.tierRank,
+      tierCount: m.tierCount,
+      tierLine: m.tierLine,
+      typicalGap: m.typicalGap,
+      lifetimeRevenue: m.lifetimeRevenue,
+      labelHistory: Object.entries(m.labelAt ?? {})
+        .sort(([a], [b]) => (a < b ? -1 : 1))
+        .map(([date, code]) => ({ date, cohort: decodeLabel(code) ?? code })),
       newGroups: m.newGroups ?? [],
       isNew: m.isNew ?? false,
       life: m.life,
+      lifeAt: lifeHere(m),
+      cohortNow: m.cohort,
+      onListNow: onListOf(m.labelAt?.[cfg.currentEnd]) || m.cohort === "retained_top20",
+      onListAt: onListOf(m.labelAt?.[wDates.at]) || cohort === "retained_top20",
       medianGapBd: m.medianGapBd,
       p90GapBd: m.p90GapBd,
       bdSinceLastOrder: m.bdSinceLastOrder,

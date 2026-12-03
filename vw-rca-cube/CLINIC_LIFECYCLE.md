@@ -34,13 +34,13 @@ Numbers are from the live snapshot (window Aug 1 to Oct 17, baseline Feb 20 to M
 - In the lifecycle tree, active new clinics sit under **Active** as a tier named "New", next to "Largest 20%" and "Everyone else". Silent new clinics are Churned; reactivated ones are Reactivated.
 
 ### The new-business goal (agreed: a Settings number)
-- The annual target (Settings, $130M today) is split into an **existing-business goal** and a **new-business goal**. The new-business goal is a **number in Settings**.
+- The annual target (Settings; $120M from 2026-11-20, was $130M; `analytics/targets.ts` when Settings has none) is split into an **existing-business goal** and a **new-business goal**. The new-business goal is a **number in Settings**.
 - **Existing clinics** keep goal = baseline x a factor. The factor is now (target minus the new-business goal) divided by the older clinics' baseline pace. The baseline period is fixed, so goals stay stable (no drift).
 - **New clinics** get a goal as a group, not one by one. The New Business dial shows a real goal instead of "—", and New + Existing adds up to Combined for goal, heading and plan.
 - Company goal still equals the target exactly.
 - Settings warns when the new-business number is so large that existing goals fall below their baseline.
 - **Decided 2026-10-18 (updated later the same day):**
-  - The new-business goal defaults to **last year's new-clinic revenue** (revenue in 2025 from clinics that first ordered in 2025, including ones that have since churned): **$9.48M**, 7.3% of the $130M target. It is still a Settings number and can be overridden. (It started as 5% of the target, $6.5M; that was 31% below last year and made new business look far ahead.)
+  - The new-business goal defaults to **last year's new-clinic revenue** (revenue in 2025 from clinics that first ordered in 2025, including ones that have since churned): **$9.48M**, 7.9% of the $120M target (7.3% of the earlier $130M). It is still a Settings number and can be overridden. (It started as 5% of the target, $6.5M; that was 31% below last year and made new business look far ahead.)
   - It is **phased by last year's monthly shape** of that revenue (3.2% of the year in January up to 13.2% in October, 10.7% and 10.9% in November and December), spread evenly within a month, instead of evenly through the year.
   - **Reps share it by their existing baseline share** (how goals already split).
   - It **stays at rep and company level**: no goal on individual new clinics (a lump split across clinics that join through the year would dilute every time one joins). New clinic lists show revenue and status, not above/below goal.
@@ -223,3 +223,125 @@ Third question on the rep Business feed (`gzLossItem` in `analytics/feedItems.ts
 **Clinic list: sort and Top N (2026-10-22).** Every clinic list in the rep view (`FocusTable`) now sorts by any column (click a heading, click again to reverse; first click is A to Z for text, worst first for change columns, largest first for other numbers) and has Top 25 / Top 50 / All buttons that cut the sorted, filtered list. The Gut Zoomer Target Product Orders list also has an "orders short" column (expected minus ordered, the same numbers as the line under each clinic) and a "Top N = half the gap" button: the fewest clinics whose shortfalls add up to half of the list's total shortfall, with the numbers in the note beside it.
 
 **Declining table never built (found 2026-10-25, fixed):** after the 2026-10-22 deploy the stopped-clinic table filled (2,162 rows on the server) but `familyDecline` did not exist. `familyStops:rebuildDecline` reads each team's product mix through `families:context`, and the engine's snapshot builder did not register the `families` module, so the call failed with "unknown function families:context" and the builder logged "family decline failed" and carried on. `engine/builder.ts` now registers `families`. The Gut Zoomer card therefore listed no declining clinics and left out the "scorecard pulling-down list" reconciliation sentence. The "Open the clinics" button still showed wherever the team had stopped clinics (Kristina's team did), and was missing only for a team or rep with none. Needs the engine rebuilt and one refresh.
+
+## 21. Labels per window, the company Top 20% list, and moves (2026-11-13, Thiru's dev branch; needs Shyam's sign-off)
+Proposal with the data behind it: "Proposal: one definition of Top 20% clinics" (Claude doc shared by Thiru).
+- **Top 20% list:** worked out once a month. For month M, every clinic with revenue in the 12 complete months before M,
+  ranked by that revenue; the top 20% by count, rounded up. It is the same in every window and for every rep, and it
+  has no January reset. Before this, "Active · top 20%" was the top fifth of retained clinics by baseline revenue, and
+  the FZ button used this year's revenue (`fz_scores.is_top20_ytd`, unchanged until the Cube follows).
+- **Label per window:** each clinic's label is stored at every month-end of the last 12 months (and three months before
+  the window). A window shows the label as of its end: month and quarter by their end, weeks and days by their month.
+  The lifecycle rules are unchanged (section 1); only the cutoff moves.
+- **Moves:** the label vs the window before of the same kind (month vs month, quarter vs quarter). Up: Rest -> Top 20%,
+  or back from Churned. Down: Top 20% -> Rest, or into Churned. Other changes (New -> established, Reactivated ->
+  Active) are not highlighted. The clinic list shows a ▲/▼ chip and a filter; the clinic card shows a Standing block
+  (why the label, rank and distance to the list's cut-off, next expected order, 12-month strip).
+- Code: `analytics/clinicLabels.ts` (rules, tests in `scripts/clinic-labels.test.ts`), `refresh.ts` (monthly lists,
+  `clinicMeta.labelAt`), `clinics.ts drill()` (label for the window, `move`), `RepView.tsx` (`FocusTable`, `Standing`).
+- Known gap: the root-cause page's company tree (`bridge.ts`) still groups by the refresh window's label; the Overview,
+  team and rep trees follow the window.
+- **List membership is stored too (2026-11-16):** a stored code in upper case (`T`, `N`, `A`, `C`) means the clinic is on
+  that month's Top 20% list, whatever its lifecycle; lower case means it is not. A big clinic that has churned or is new
+  is on the list but labelled Churned / New. Snapshots built before this are all lower case (only `t` means on the list).
+- **FZ cross-sell list:** "Top 20% only" now uses the same list as the Cohort column, as of the window's end
+  (`fzScores.clinics`), instead of the Cube's `is_top20_ytd`, so the button and the label agree in every window. Churned
+  and new top clinics stay in the list with their label (a churned top clinic with open FZ results is a win-back call);
+  every clinic list has a Cohort filter. Rows are sorted by open FZ results, then last-12-months revenue. On an older
+  engine the page keeps the Cube flag.
+
+## 22. Cohort movement, last 12 months (2026-11-20, Thiru's dev branch)
+- **What:** a collapsible table under the trend check on the overview (company or a team lead) and under the scorecard in
+  the rep view (a rep or a team): per month, clinics that moved **up** (rest -> Top 20%), **back** (Churned -> anything),
+  **down** (Top 20% -> rest) and into **Churned**, with revenue, net clinics and first orders. Groups follow `moveOf`, so
+  they agree with the clinic card's arrow. Click a number for the clinics.
+- **Revenue:** the clinic's revenue in the month before a drop or churn (what was at stake), in the month of a gain.
+- **Who is counted:** every clinic with revenue in the last 12 months (`cohortHistory`, built by
+  `analytics/cohortHistory.ts`): clinicMeta's clinics with their stored labels, plus clinics that went quiet before the
+  baseline window, labelled with the same rules from their order dates. Owners of the quiet ones come from one extra
+  identity pull over the months before the rebuild's other pulls; monthly revenue reuses the Top 20% list pull.
+- **Noise:** "back within 2 mo" counts clinics that went Churned at a month-end and ordered again by one of the next two.
+  In Nov 2026, 830 of 7,690 clinics switched in and out of Churned 4+ times in 12 months: the churn line (45 days or 3x
+  the clinic's gap) is crossed often by irregular orderers. A fix (e.g. Churned only after two month-ends past the line,
+  "Lapsed" in between) is a decision for Shyam.
+- **Code:** `clinicLabels.ts` (`flowsOf`, `flowGroupOf`), `cohortFlow.ts` (`summary`, `clinics`), `src/pages/CohortFlow.tsx`;
+  tests in `scripts/clinic-labels.test.ts`.
+
+## 23. Lapsing: a sixth cohort for late-but-not-churned clinics (2026-11-20, Thiru's dev branch; needs Shyam's sign-off)
+- **Rule:** an active, established clinic (not churned, reactivated or new) is **Lapsing** as of a date when it has 3+ order dates
+  (a rhythm), at least 5 days since its last order, and business days since the last order are past its own late line
+  (`isLateByRhythm` in `analytics/atRisk.ts`: 1.5 x its median gap or its p90 gap if longer, never beyond 80% of the way to its churn
+  line). It is worked out per label date (`lapsingAt` in `clinicLabels.ts`), so every window shows the clinic as it was then.
+- **Order of checks:** churned, reactivated, new, **lapsing**, then Top 20% / Rest. A Lapsing clinic leaves those two cohorts (their counts
+  shrink); the upper-case code ("L") still marks that it is on the company Top 20% list, so FZ "Top 20% only", Standing and the Call-first
+  chip (`onListNow`) keep working.
+- **At-risk is a subset:** At-risk = Lapsing + at least 10% below baseline over the whole window (+ a rhythm). On 2026-11-20 all 414
+  at-risk clinics were Lapsing (644 Lapsing in total; 145 of them on the Top 20% list). Clinics with no rhythm (under 3 order dates) are
+  never Lapsing; their at-risk test still uses the fixed window and flags.
+- **Moves:** to or from Lapsing is neutral (a warning, not a move); to Churned is down and from Churned is up, as before.
+- **Where it shows:** a tier of Active in the scorecard trees (rep view, executive and dashboard trees), the Cohort filter and column,
+  the clinic card's Standing, the history strip, and the Cohort movement table's labels.
+- **Open for Shyam:** whether Lapsing should shrink Top 20% / Rest this way (an Active · top 20% clinic that is late now shows as
+  Lapsing), and the 5-day and 1.5 x gap settings, which are the at-risk card's.
+
+## 24. New product launches (2026-11-24, Thiru's dev branch)
+- **Where:** "Product launches" on the overview and in the rep view (`src/pages/LaunchTracker.tsx`); engine: `analytics/launchModel.ts` (pure,
+  `scripts/launch-tracker.test.ts`), `analytics/launchTracker.ts` (`build` after each daily rebuild, `summary`), snapshot table `launchTracker`.
+- **Method:** launches aligned by age (week 1 = first 7 days from the launch date); measure = family orders per 100 company orders, so the
+  season cancels; weeks holding a day with a holiday factor under 0.5 (`analytics/holidays.csv`) are not scored, for launches and references;
+  references' p25 / median / p75 per age form the band (2+ references needed); rated after 3 scored weeks and 30 orders, on the last 2 scored weeks
+  (ahead above the band, behind below it, else on track); trend = last 2 scored weeks vs the 2 before; past 98 days a product is "mature".
+- **Dollars:** the family's revenue (order revenue split across the families in it), the run rate of the last 2 scored weeks, and what the
+  reference median attach rate at weeks 8-13 would bring a week at today's normal company volume. Focus rank = the larger of that and the run rate.
+- **Launch date:** the first date with an order and 3+ orders in its first 7 days, unless `LAUNCHES[].date` is set (leadership date).
+- **Needs leadership:** launch date, eligible clinics (parent Zoomer buyers in the 12 months before), a week-13 goal, replacement of the parent.
+- **Caveat:** an order with several families counts in each; the dashboard's family orders are higher than BigQuery sample counts
+  (Foundation Baseline week 7: 51 vs 20), so compare on the dashboard's definition only.
+
+## 25. Official launch dates and relaunches (2026-11-25, Thiru's dev branch)
+- **One registry:** `LAUNCHES` in `analytics/launchModel.ts` holds each product's official launch date. It drives both the report's "New
+  product releases" flag (`familyLaunch.launches`: `firstOrder` becomes the official date, `isNew` = within 60 days) and the launch tracker.
+  The data's first order is no longer used for those families (a system issue put a stray Gut Baseline order on Sep 17; Gut Baseline counts
+  from Nov 9 and that order is ignored and noted on its card).
+- **Relaunch** (`kind: "relaunch"`): an existing product whose test changed (Nutrient Baseline, added markers, Nov 9). It counts as a
+  release from the relaunch date (no expected-orders colour: the old baseline is a different test) and the tracker judges it against its
+  own range (p25 / median / p75 of attach rate over its last 13 scored weeks before the relaunch, 6+ needed), not earlier launches. It stays
+  a reference for other launches from its first launch date.
+- **Adding a launch or relaunch:** one line in `LAUNCHES` (family, parent Zoomer, date, kind). Rebuild the engine.
+- **Orders post late:** recent weeks can be revised up as orders post (Gut Baseline's first week went from 24 to 31 orders between Nov 23 and Nov 24).
+
+## 26. Test versions: new launches, relaunches and variants (2026-11-25, Thiru's dev branch)
+- **What the product family strips:** `product_family` (the order's family list) is built from the cleaned test name `test_name_v2`, which
+  drops version numbers ("Nutrient Baseline 2.0" → Nutrient Baseline, "Foundation Zoomer 2.0" → Foundation Zoomer), variants ("Foundation
+  Baseline Male" → Foundation Baseline) and some formatting ("Food Zoomer (DBS)" → Food Zoomer DBS, "Gut Zoomer New York" → Gut Zoomer NY).
+  Family totals are right (BigQuery, 2026-11-25: 100% of the orders holding a versioned or variant test carry its family), but they cannot
+  show which version sold. Gut Zoomer NY, Food Zoomer DBS and Food Bundle DBS are families of their own, not part of Gut / Food Zoomer.
+- **Raw name in Cube:** `order_tests.test_version` (= raw `test_name`) and rollup `version_daily` (orders by test_version, test_name, day).
+  The engine step `productVersions:build` reads it; until the Cube change is deployed the step fails and the screens hide the version view.
+- **Start of a version:** the official date (`VERSION_DATES` in `analytics/launchModel.ts`), else the first day whose 7 days hold 3+ orders
+  (stray earlier orders: Gut Zoomer NY Jun 2, Foundation Zoomer 2.0 May 6, Gut Baseline Sep 17). Dates read from the orders say "confirm".
+- **Kind** (`analytics/versionModel.ts`): **new** = nothing else in the family sold in the 4 weeks before; **relaunch** = the earlier
+  version fell below a quarter of its previous 4 weeks (it was replaced); **variant** = the earlier version kept selling. Only starts in the
+  last 180 days with 10+ orders count.
+- **Read:** the family's orders per 100 company orders since the start, against its own range over the 13 scored weeks before (never back
+  past the family's own first start); 3 full non-holiday weeks needed, then grew / flat / fell on the last 2. A variant that only splits
+  existing orders reads flat.
+- **On screen:** a badge on the family tile ("2.0 relaunched Nov 9", "+ Male version Nov 9", "new Aug 24", last 120 days); the trend chart
+  (overview) and the scoped family (rep view) show weekly orders stacked by version with a marker at each start and one line per start.
+  The overview's new-releases group is now "New & relaunched".
+- **Overview (2026-11-25):** the Product launches panel is no longer on the overview (it stays in the rep view). Clicking a family tile, new
+  or established, opens its weekly and monthly trend and scopes the dials and scorecard to it. The chart has a status pill: **Ahead / On
+  track / Behind / Too early** for a tracked launch or relaunch (launch tracker: against earlier launches at the same age, or its own range
+  for a relaunch), for another recent start (its own read), or **Ahead of / On / Behind its trend** for an established family
+  (`healthOf`: the last 2 full non-holiday weeks of orders per 100 company orders against its own 13 weeks before; 8 scored weeks and 50
+  orders needed). A blinking dot marks a new or relaunched product (last 60 days); a red "behind trend" tag marks an established family
+  below its range. It is a comparison with earlier launches and with the family's own range, not a statistical forecast.
+- **Family dialog for leadership (2026-11-30):** title and dates; a bold headline (orders this year, last full week or month) with the
+  status pill; one plain sentence (`statusSentence`); **Ordered with**: the two Zoomer families most often on the same orders this year
+  (`familyTrend.withTop`, share = orders holding both ÷ the family's orders; Non Zoomer and Unmapped left out). Each chip adds a dashed
+  "orders with both" line to the chart. One weekly / monthly chart with launch, relaunch and new-version dates marked on it. The by-version
+  bars, the full status lines and the method notes sit in a collapsed Details section. No Cube change: the pairs come from the per-order
+  family list `familyTrend` already pulls.
+- **This year (BigQuery, data through Nov 24):** Nutrient Baseline 2.0 relaunch Nov 9 (old version ~21 a week, then 49 and 32: +104% on
+  attach so far, too early to rate); Foundation Zoomer 2.0 relaunch Sep 28 (a clean swap, flat, +7%); Foundation Zoomer Male and Foundation
+  Baseline Male variants Nov 9 (Foundation Zoomer total flat: Male took 35% of its orders); Gut Zoomer New York new Aug 24 (~20 a week).

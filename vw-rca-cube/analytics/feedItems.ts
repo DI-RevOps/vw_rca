@@ -3,6 +3,7 @@
  * same question reads the same wherever it appears. Pure functions: no database, no Convex imports.
  */
 import type { FeedItem } from "./feed";
+import type { Driver, Pace } from "./momentumModel";
 
 export const MONEY = (n: number) => {
   const a = Math.abs(n);
@@ -36,6 +37,7 @@ export const TAG_MAP: Record<string, Mapping> = {
   Geography: { domain: "Revenue", topic: "Geography", prefix: "REV" },
   Channel: { domain: "Revenue", topic: "Channel", prefix: "REV" },
   Mix: { domain: "Revenue", topic: "Bundle Mix", prefix: "REV" },
+  Momentum: { domain: "Revenue", topic: "Anomaly", prefix: "REV" },
 };
 export const DEFAULT_MAP: Mapping = { domain: "Revenue", topic: "General", prefix: "REV" };
 export const mappingFor = (tag: string): Mapping => TAG_MAP[tag] ?? DEFAULT_MAP;
@@ -77,6 +79,12 @@ export const INFERENCE_BY_TAG: Record<string, (tone: string) => string> = {
     "A named ordering channel moving independently of the rest of the book points to a channel-specific cause.",
   Mix: () =>
     "Bundle share moves together with AOV — track the two side by side rather than in isolation.",
+  Momentum: tone =>
+    tone === "good"
+      ? "Revenue or orders have run above their usual pace for weeks and outside the normal range: a real shift, not one good week."
+      : tone === "alert"
+        ? "Revenue or orders have run below their usual pace for weeks and outside the normal range: a real shift, not one bad week. Orders show volume; revenue also moves with price."
+        : "Revenue or orders are off their usual pace, but not yet both large and lasting: watch the next weeks.",
 };
 // Cards whose wording is specific to the question, not the tag (the tag-level text for "Target list" describes the flagged-clinic list).
 const ITEM_TEXT: Record<string, { inference: string; action: string }> = {
@@ -114,6 +122,7 @@ export const ACTION_BY_TAG: Record<string, string> = {
   Geography: "Check state-specific factors (rep coverage, local competitor, seasonal effects) before treating this as company-wide.",
   Channel: "Loop in the channel owner if the movement doesn't self-correct within a week.",
   Mix: "Track alongside the AOV card; the two should move together.",
+  Momentum: "Start with the drivers listed: a 'new' driver is worth a call this week; an 'ongoing' one needs a plan, not a call.",
 };
 /** Wording for the rep Business feed where the main feed's line is written for a manager (the main feed says "confirm with reps"). */
 export const REP_ACTION: Record<string, string> = {
@@ -274,6 +283,37 @@ export function gzLossItem(
   };
 }
 
+const pctText =(x: number | null) => (x === null ? "n/a" : `${x >= 0 ? "+" : "−"}${Math.abs(x * 100).toFixed(1)}%`);
+const driverText = (d: Driver) =>
+  `${d.label} ${d.gap >= 0 ? "+" : "−"}${Math.round(Math.abs(d.gap)).toLocaleString("en-US")} orders (${pctText(d.pct4)}, ${d.tag})`;
+type Read = Pace & { since: string | null };
+const readText = (name: string, m: Read) =>
+  `${name}: ${pctText(m.size.pct)} vs normal over the last 4 weeks (normal range ±${(m.size.range * 100).toFixed(1)}%), ` +
+  `${m.side < 0 ? "below" : "above"} normal ${m.streak.weeks}${m.streak.capped ? "+" : ""} weeks in a row${m.since ? ` (since ${m.since})` : ""}, ` +
+  `${m.way === "steady" ? "holding steady" : m.way === "improving" ? "getting better" : "getting worse"}`;
+
+/** The momentum tiles as an alert-rail card (METRIC_DEFINITIONS.md §8). Null when revenue and orders are both green. */
+export function momentumFeedItem(m: {
+  summary: string;
+  revenue: Read;
+  orders: Read;
+  orderValue: { now: number; yoy: number };
+  drivers: { states: Driver[]; reps: Driver[] };
+}): FeedItem | null {
+  const reads = [m.revenue, m.orders];
+  if (reads.every(r => r.light === "green")) return null;
+  const worst = reads.find(r => r.light === "red") ?? reads.find(r => r.light === "amber")!;
+  const tone: FeedItem["tone"] = worst.light === "red" ? (worst.side > 0 ? "good" : "alert") : "watch";
+  const detail = [
+    readText("Revenue", m.revenue),
+    readText("Orders", m.orders),
+    `Order value: $${Math.round(m.orderValue.now)} per order, ${pctText(m.orderValue.yoy)} vs last year`,
+    ...(m.drivers.states.length ? [`States (orders): ${m.drivers.states.map(driverText).join(", ")}`] : []),
+    ...(m.drivers.reps.length ? [`Reps (orders): ${m.drivers.reps.map(driverText).join(", ")}`] : []),
+    `Weeks to ${m.revenue.weekEnd}; normal = the usual level for this time of year, from the last 6 months with seasonal and holiday effects taken out`,
+  ].join(" | ");
+  return { id: "momentum", tag: "Momentum", tone, q: "Is the business speeding up or slowing down?", a: m.summary, detail };
+}
 
 // ---- "Which clinics ordered Gut Zoomer last year but not this year?" (main and rep Business feeds) -----------------------
 export type GzLapsed = { clinic: string; name: string; state: string; sales: string; orders: number; lastOrder: string; otherOrders: number; revenue?: number; revenueThis?: number };

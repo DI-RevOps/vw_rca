@@ -124,8 +124,48 @@
 .ev-sc-cell.is-fam::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--vw-blue); }
 .ev-scope { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; padding: 10px 20px; border-top: 1px solid var(--vw-gray-05); background: var(--vw-blue-tint); font-size: 12px; color: var(--text-secondary); }
 .ev-famkey { display: inline-block; width: 5px; height: 12px; background: var(--vw-blue); vertical-align: -2px; margin: 0 2px; }
-
 .ev-seg button:disabled { opacity: .4; cursor: default; }
+
+/* Momentum tiles (MomentumView.tsx): revenue and orders vs normal for this time of year. */
+.ev-mo { display: flex; flex-direction: column; gap: 14px; }
+.ev-mo-title { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-tertiary); }
+.ev-mo-line { margin: 6px 0 0; font-size: 16px; line-height: 1.45; color: var(--text-primary); text-wrap: pretty; max-width: 980px; }
+.ev-mo-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.ev-mo-tile { padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; }
+.ev-mo-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); }
+.ev-mo-pill { flex: none; border: 1px solid; border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 500; white-space: nowrap; }
+.ev-mo-big { font-family: var(--font-mono); font-size: 34px; line-height: 1; letter-spacing: -0.02em; color: var(--text-primary); }
+.ev-mo-sub { font-size: 11px; color: var(--text-tertiary); }
+.ev-mo-facts { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12px; line-height: 1.4; color: var(--text-secondary); }
+.ev-mo-facts b { font-weight: 500; color: var(--text-primary); }
+.ev-mo-spark { width: 100%; height: 54px; display: block; }
+.ev-mo-cap { margin-top: 6px; font-size: 10px; color: var(--text-tertiary); }
+.ev-mo-strip { display: grid; grid-template-columns: repeat(52, minmax(0, 1fr)); gap: 1px; height: 10px; }
+.ev-mo-strip i { display: block; border-radius: 1px; }
+.ev-mo-key { display: inline-flex; align-items: center; gap: 5px; }
+.ev-mo-key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.ev-mo-wins { display: flex; flex-wrap: wrap; gap: 4px 14px; font-family: var(--font-mono); font-size: 10px; color: var(--text-tertiary); }
+.ev-mo-wins b { font-weight: 400; color: var(--text-secondary); }
+.ev-mo-wins .is-main, .ev-mo-wins .is-main b { color: var(--text-primary); font-weight: 500; }
+.ev-mo-drivers { display: flex; flex-direction: column; gap: 6px; }
+.ev-mo-drv { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; font-size: 12px; color: var(--text-secondary); }
+.ev-mo-drv .k { font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-tertiary); min-width: 54px; }
+.ev-mo-drv .d { color: var(--text-primary); }
+.ev-mo-drv .mono { font-family: var(--font-mono); font-weight: 400; }
+.ev-mo-drv em { font-style: normal; font-family: var(--font-mono); font-size: 9px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-tertiary); }
+.ev-mo-foot { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 11px; line-height: 1.45; color: var(--text-tertiary); }
+@media (max-width: 1000px) { .ev-mo-grid { grid-template-columns: minmax(0, 1fr); } }
+/* Collapsed by default: one bar with a blinking status dot (MomentumTile.tsx). */
+.ev-mo-wrap { display: flex; flex-direction: column; gap: 14px; }
+.ev-mo-toggle { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; width: 100%; padding: 10px 16px; border: 1px solid var(--vw-gray-10); border-radius: 10px; background: var(--surface-card); color: var(--text-secondary); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.ev-mo-toggle:hover, .ev-mo-toggle:focus-visible { border-color: var(--vw-blue); outline: none; }
+.ev-mo-toggle-t { font-weight: 500; color: var(--text-primary); }
+.ev-mo-toggle-s b { font-weight: 500; }
+.ev-mo-toggle-c { margin-left: auto; font-size: 12px; color: var(--vw-blue); }
+.ev-mo-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; animation: ev-mo-blink 1.4s ease-in-out infinite; }
+.ev-mo-toggle.is-open .ev-mo-dot { animation: none; }
+@keyframes ev-mo-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
+@media (prefers-reduced-motion: reduce) { .ev-mo-dot { animation: none; } }
 
 /* Trend icon on a KPI card, and the dialog it opens */
 .ev-kpi-end { display: inline-flex; align-items: center; gap: 8px; }

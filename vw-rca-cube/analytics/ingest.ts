@@ -10,6 +10,7 @@ const CLEARABLE = [
   "stateDaily",
   "cohortDaily",
   "cohortBaseline",
+  "cohortHistory",
   "stateBaseline",
   "clinicMeta",
   "clinicPeriod",
@@ -85,7 +86,7 @@ export const putStateBaseline = internalMutation({
 export const putCohortDaily = internalMutation({
   args: {
     rows: v.array(
-      v.object({ date: v.string(), cohort: v.string(), revenue: v.number() }),
+      v.object({ date: v.string(), cohort: v.string(), revenue: v.number(), labelDate: v.optional(v.string()) }),
     ),
     gen: v.number(),
   },
@@ -101,6 +102,7 @@ export const putCohortBaseline = internalMutation({
         cohort: v.string(),
         rates: v.array(v.number()),
         clinics: v.number(),
+        labelDate: v.optional(v.string()),
       }),
     ),
     gen: v.number(),
@@ -108,6 +110,25 @@ export const putCohortBaseline = internalMutation({
   handler: async (ctx, { rows, gen }) => {
     for (const row of rows)
       await ctx.db.insert("cohortBaseline", { ...row, gen });
+  },
+});
+
+export const putCohortHistory = internalMutation({
+  args: {
+    rows: v.array(
+      v.object({
+        clinic: v.string(),
+        name: v.string(),
+        sales: v.string(),
+        teamLead: v.string(),
+        labelAt: v.record(v.string(), v.string()),
+        rev: v.record(v.string(), v.number()),
+      }),
+    ),
+    gen: v.number(),
+  },
+  handler: async (ctx, { rows, gen }) => {
+    for (const row of rows) await ctx.db.insert("cohortHistory", { ...row, gen });
   },
 });
 
@@ -156,6 +177,11 @@ export const putClinicMeta = internalMutation({
         life: v.optional(v.string()),
         typicalGap: v.optional(v.number()),
         ownBaseline: v.optional(v.boolean()),
+        labelAt: v.optional(v.record(v.string(), v.string())),
+        t12Revenue: v.optional(v.number()),
+        tierRank: v.optional(v.number()),
+        tierCount: v.optional(v.number()),
+        tierLine: v.optional(v.number()),
       }),
     ),
     gen: v.number(),
@@ -536,6 +562,7 @@ const GEN_TABLES = [
   "stateDaily",
   "cohortDaily",
   "cohortBaseline",
+  "cohortHistory",
   "stateBaseline",
   "clinicMeta",
   "clinicPeriod",

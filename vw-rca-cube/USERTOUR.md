@@ -114,3 +114,17 @@ Flow "Foundation Zoomer cross-sell list (Overview)" (id `cmwa1c2aa0n6aw9w5psk0xw
 3. The list (a floating card, because the list is taller than the screen and a card anchored to it was cut off) -> the numbers (`fz-kpis`) -> Zoomer filter (`fz-zoomers`) -> plain words (`fz-list-say`) -> FZ open (`list-col-fzOpen`) -> At stake (`list-col-fzStake`).
 4. **Click the first clinic** (`list-first-row`) -> [hidden wait: `fz-breakdown`] -> the breakdown (also a floating card, for the same reason) -> Done.
 Same waiting rule as the rep view's flow: the waits use "unclicked", which only needs the element in the page.
+
+
+## Week plan and Growth (2026-11-20)
+- **Sections:** This week's scorecard (Existing business / New revenue / Combined tiles: heading to, goal, % of goal now and with the
+  plan, plus Gap to goal this week), Your hours (selling hours, planned hours, expected revenue, favour-behind toggle, the 40-hour bar),
+  Action plan (Which pillar first + the actions). Each moves (▲ ▼) and folds, saved per rep in the browser (`rv-week-layout2:<rep>`).
+- **Actions:** clicking one opens it (it does not change the plan): what it brings in dollars, how it moves each dial and scorecard cell
+  (at-risk, Lapsing, churn, FZ cross-sell, whitespace), ; the tiles show its effect too. Its clinic list opens below the plan. The In plan / Out switch changes the plan.
+- **No double counting:** the plan is filled by marginal revenue per hour (`marginalFill`, src/lib/planImpact.ts): a clinic in several
+  actions counts once, and each action's Expected is what it adds after the actions above it.
+- **Growth opportunities:** every one not Dropped appears with the rep's own clinics. Committed / Executing / Scaling ("Growth") are
+  filled in; the rest ("Suggested") wait for a pin. Matching actions are tagged rather than added twice. They load only on the week plan.
+- **Queue filters:** Pillar, Source, All / In plan / Out, High ROI (top third by $/h), Behind pillars.
+- **Storage:** the plan is saved per rep and per week in the browser. Saving to the server with check-offs is a later step.

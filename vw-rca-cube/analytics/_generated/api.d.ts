@@ -11,6 +11,9 @@
 import type * as bridge from "../bridge.js";
 import type * as clinicalTouch from "../clinicalTouch.js";
 import type * as clinics from "../clinics.js";
+import type * as cohortFlow from "../cohortFlow.js";
+import type * as launchTracker from "../launchTracker.js";
+import type * as productVersions from "../productVersions.js";
 import type * as config from "../config.js";
 import type * as cube from "../cube.js";
 import type * as dateUtils from "../dateUtils.js";
@@ -18,6 +21,7 @@ import type * as families from "../families.js";
 import type * as familyLaunch from "../familyLaunch.js";
 import type * as familyStops from "../familyStops.js";
 import type * as fzScores from "../fzScores.js";
+import type * as momentum from "../momentum.js";
 import type * as familyTrend from "../familyTrend.js";
 import type * as feed from "../feed.js";
 import type * as flags from "../flags.js";
@@ -55,6 +59,9 @@ declare const fullApi: ApiFromModules<{
   bridge: typeof bridge;
   clinicalTouch: typeof clinicalTouch;
   clinics: typeof clinics;
+  cohortFlow: typeof cohortFlow;
+  launchTracker: typeof launchTracker;
+  productVersions: typeof productVersions;
   config: typeof config;
   cube: typeof cube;
   dateUtils: typeof dateUtils;
@@ -62,6 +69,7 @@ declare const fullApi: ApiFromModules<{
   familyLaunch: typeof familyLaunch;
   familyStops: typeof familyStops;
   fzScores: typeof fzScores;
+  momentum: typeof momentum;
   familyTrend: typeof familyTrend;
   feed: typeof feed;
   flags: typeof flags;

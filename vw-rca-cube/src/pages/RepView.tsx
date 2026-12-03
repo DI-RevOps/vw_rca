@@ -8,6 +8,9 @@
 const SHOW_SANKEY = true;
 import { Logo } from "@/components/Logo";
 import { ScorecardGuide, guideIdFor, guideNav, openGuide } from "./ScorecardGuide";
+import { CohortFlow } from "./CohortFlow";
+import { LaunchTracker } from "./LaunchTracker";
+import { useVersions, VersionPanel, versionBadge } from "./FamilyVersions";
 import { useMutation, useQuery } from "convex/react";
 import { useRcaQuery, useRcaAction } from "@/lib/rca";
 import React, { Fragment, startTransition, useEffect, useMemo, useState, useRef, useSyncExternalStore } from "react";
@@ -23,6 +26,10 @@ import { RaiseQuestionDialog } from "./RaiseQuestion";
 import { MetricMap } from "./MetricMap";
 import { geoKeyOf } from "../../analytics/geoKey";
 import { AREAS } from "../../analytics/fzRules";
+import { labelDateOf } from "../../analytics/clinicLabels";
+import { discover, resolve, type ClinicLite, type FzLite, type GutLite, type LapsedLite, type Opp, type ProviderLite, type Saved, type SwitchLite } from "@/lib/growthOpps";
+import { growthActions } from "@/lib/planLink";
+import { actionImpact, dialImpact, filterQueue, marginalFill, type CellIn, type PlanRow, type QueueFilter } from "@/lib/planImpact";
 import { findFzFamily, fzCrossSell, fzListSel, fzWhitespace, isFzFamily } from "@/lib/fzAgenda";
 import { QuietBoundary } from "@/components/QuietBoundary";
 import { ANNOUNCEMENTS, FZ_ANNOUNCEMENT_ID, announcementsFor, hasUnseenAnnouncement, latestAnnouncementId } from "@/lib/announcements";
@@ -69,8 +76,11 @@ const COHORT: Record<string, string> = {
   new: "Active · new",
   retained_top20: "Active · top 20%",
   retained_rest: "Active · rest",
+  lapsing: "Active · lapsing",
   reactivated: "Reactivated",
 };
+/** Display order of the cohort labels in filters: biggest clinics first, churned last. */
+const COHORT_ORDER: Record<string, number> = { retained_top20: 0, retained_rest: 1, lapsing: 2, new: 3, reactivated: 4, churned: 5 };
 
 export type RepViewPeriod = { id: string; kind: string; label: string; start: string; end: string };
 
@@ -283,10 +293,29 @@ export function RepView(props: {
     setPlanned(n);
     try { localStorage.setItem(planKey, JSON.stringify(n)); } catch { /* ignore */ }
   };
-  const [plan, setPlan] = useState<PlanState>(() => {
-    try { return { sellHours: 28, weighted: true, pins: {}, ...JSON.parse(localStorage.getItem("rv-week-plan") || "{}") }; } catch { return { sellHours: 28, weighted: true, pins: {} }; }
-  });
-  const savePlan = (p: PlanState) => { setPlan(p); try { localStorage.setItem("rv-week-plan", JSON.stringify(p)); } catch { /* ignore */ } };
+  // The week plan is saved per rep and per week (2026-11-20): pins and hours used to carry over to every rep and every week. The hours a rep
+  // can sell and the "favour behind pillars" switch carry over from the last plan; pins and per-action hours start fresh each week.
+  const weekPlanKey = `rv-week-plan:${sales}:${thisWeek?.id ?? ""}`;
+  const loadPlan = (key: string): PlanState => {
+    const fresh: PlanState = { sellHours: 28, weighted: true, pins: {} };
+    try {
+      const own = localStorage.getItem(key);
+      if (own) return { ...fresh, ...JSON.parse(own) };
+      const last = JSON.parse(localStorage.getItem("rv-week-plan") || "{}") as Partial<PlanState>;
+      return { ...fresh, sellHours: last.sellHours ?? fresh.sellHours, weighted: last.weighted ?? fresh.weighted };
+    } catch {
+      return fresh;
+    }
+  };
+  const [plan, setPlan] = useState<PlanState>(() => loadPlan(weekPlanKey));
+  useEffect(() => { setPlan(loadPlan(weekPlanKey)); }, [weekPlanKey]);
+  const savePlan = (p: PlanState) => {
+    setPlan(p);
+    try {
+      localStorage.setItem(weekPlanKey, JSON.stringify(p));
+      localStorage.setItem("rv-week-plan", JSON.stringify({ sellHours: p.sellHours, weighted: p.weighted }));
+    } catch { /* ignore */ }
+  };
   const planRows = usePlanRows(weekBookQ?.ready ? weekBookQ : null, weekFams, plan, sales, thisWeek?.id ?? "");
   // Bug fix (Shyam, 2026-09-28 round 5): this used to always query "Today"'s
   // periodId no matter which tab a clinic card was clicked from. A clinic
@@ -1262,7 +1291,8 @@ function WindowTab({
     if (!top || !rest) return cohorts.map(one);
     // Active has three tiers (2026-10-18): New (this year's clinics still ordering), the largest 20% and everyone else.
     const newC = cohorts.find((c: Book) => c.key === "new");
-    const parts = [newC, top, rest].filter(Boolean) as Book[];
+    const lapC = cohorts.find((c: Book) => c.key === "lapsing");
+    const parts = [newC, top, rest, lapC].filter(Boolean) as Book[];
     const tot = (f: (c: Book) => number) => parts.reduce((t, c) => t + f(c), 0);
     const merged: Book = {
       key: "active", clinics: tot(c => c.clinics), delta: tot(c => c.delta),
@@ -1274,9 +1304,10 @@ function WindowTab({
       ...(newC ? [tier(newC, "New", "this year's clinics still ordering")] : []),
       tier(top, "Largest 20%", "size tier of Active"),
       tier(rest, "Everyone else", "size tier of Active"),
+      ...(lapC ? [tier(lapC, "Lapsing", "late against their own order rhythm, not yet churned")] : []),
     ];
     const active = { l: `Active (${merged.clinics})`, v: merged.delta, real: tot(c => (c.real as number) ?? 0), amb: tot(c => (c.ambition as number) ?? 0), focus: "cohort:active", sub: "still ordering: new this year, or ordered in the baseline", cohortSplit: merged, tiers };
-    return [...cohorts.filter((c: Book) => c.key !== "retained_top20" && c.key !== "retained_rest" && c.key !== "new").map(one), active].sort((a, b) => a.v - b.v);
+    return [...cohorts.filter((c: Book) => c.key !== "retained_top20" && c.key !== "retained_rest" && c.key !== "new" && c.key !== "lapsing").map(one), active].sort((a, b) => a.v - b.v);
   })();
   const lensCardsBase: Array<{
     k: string;
@@ -1415,6 +1446,8 @@ function WindowTab({
         <p><b>Touch line:</b> of existing, new and returning clinics you touched (call or meeting) in the last N days, the share that ordered on or after the touch. N follows the "Order within" choice in Touch effort (14 on any time).</p>
       </HowCalc>
       <ScorecardInWindow b={b} sales={sales} periodId={periodId} periodLabel={periodLabel} prev={prev} focus={scFocus} fam={scFam} />
+      <LaunchTracker />
+      <CohortFlow sales={sales} scopeLabel={sales.startsWith("team:") ? (sales === "team:*" ? "Company-wide" : `${sales.slice(5)}'s team`) : `${sales}'s clinics`} />
 
       <div className="rv-sec-head">
         <h2>Where the gap comes from<Info k="tree" /></h2>
@@ -1956,7 +1989,7 @@ const ALL_PRODUCTS_CELLS = new Set([
 type Launch = { firstOrder: string; daysLive: number };
 function scopeRows(rows: Array<{ pillar: string; cells: Cell[] }>, b: Book, hz: Fam | undefined, family: string, clinics: PGClinic[] | null, launch?: Launch) {
   const newSet = new Set<string>([...(b.newIds ?? []), ...(b.reactivatedIds ?? [])]);
-  const loading = (c: Cell): Cell => NA(c.label, "loading product mix…");
+  const loading = (c: Cell): Cell => NA(c.label, PG_LOADING);
   const none = (c: Cell): Cell => NA(c.label, `no ${family} orders in this book`);
   return rows.map(r => ({
     ...r,
@@ -2063,7 +2096,7 @@ function scoreRows(b: Book, fams: Wins, pg?: PGStats | null, scope?: { family: s
               ids: [...pg.adoptIds, ...pg.addedIds], n: pg.adoption, u: "%", better: 1,
               tone: pg.adoption === null ? "na" : pg.adoption >= 0.5 ? "good" : pg.adoption >= 0.3 ? "watch" : "bad",
             }
-          : NA("Product adoption", "loading product mix…"),
+          : NA("Product adoption", PG_LOADING),
         pg
           ? {
               label: "Product whitespace",
@@ -2072,7 +2105,7 @@ function scoreRows(b: Book, fams: Wins, pg?: PGStats | null, scope?: { family: s
               tone: "act",
               ids: pg.wsIds,
             }
-          : NA("Product whitespace", "loading product mix…"),
+          : NA("Product whitespace", PG_LOADING),
         pg
           ? {
               label: "Repeat product rate",
@@ -2081,7 +2114,7 @@ function scoreRows(b: Book, fams: Wins, pg?: PGStats | null, scope?: { family: s
               ids: pg.repIds, n: pg.repeat, u: "%", better: 1,
               tone: pg.repeat === null ? "na" : pg.repeat >= 0.5 ? "good" : pg.repeat >= 0.35 ? "watch" : "bad",
             }
-          : NA("Repeat product rate", "loading product mix…"),
+          : NA("Repeat product rate", PG_LOADING),
       ],
     },
     {
@@ -2117,10 +2150,10 @@ function scoreRows(b: Book, fams: Wins, pg?: PGStats | null, scope?: { family: s
         { label: "Expansion Revenue", value: SK(k.expansionRev), sub: `${k.growing} clinics growing`, tone: "good", ids: b.opp?.growing?.ids, n: k.expansionRev, u: "$", flow: true, better: 1 },
         pg
           ? { label: "Products per customer", value: pg.ppcRange, sub: `families per clinic (middle 50%) · ${pg.activeN} clinics`, ids: pg.activeIds, n: pg.ppc, u: "n", better: 1, tone: pg.ppc === null ? "na" : pg.ppc >= 2 ? "good" : pg.ppc >= 1.5 ? "watch" : "bad" }
-          : NA("Products per customer", "loading product mix…"),
+          : NA("Products per customer", PG_LOADING),
         pg
           ? { label: "Cross-sell candidates", value: String(pg.xs.length), sub: `${K(pg.xsUp)} upside · active clinics on 1–2 families${fz?.ready && fz.totals.clinics ? ` · +${fz.totals.clinics} clinics from FZ scores: open the Foundation Zoomer tile` : ""}`, tone: "act", ids: pg.xs.map(x => x.clinic) }
-          : NA("Cross-sell candidates", "loading product mix…"),
+          : NA("Cross-sell candidates", PG_LOADING),
         { label: "NRR", value: P(k.nrr), sub: "existing clinics vs baseline", tone: vsTone(k.nrr), ids: b.existingIds, n: k.nrr, u: "%", better: 1 },
       ],
     },
@@ -2432,7 +2465,9 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
   const launchOf = useMemo(() => new Map((launchQ?.launches ?? []).map(l => [l.family, l])), [launchQ]);
   const isNewFam = (f: string) => launchOf.get(f)?.isNew === true;
   const famLaunch = scoped && isNewFam(family) ? launchOf.get(family) : undefined;
-  const rows0 = scoreRows(b, fams, pg, scoped ? { family, clinics: pgd.data?.clinics ?? null, launch: famLaunch } : undefined, tenureSel, fz);
+  // New versions, relaunches and new tests inside each family (analytics/productVersions.ts).
+  const ver = useVersions();
+  const rows0 = pgFailedRows(scoreRows(b, fams, pg, scoped ? { family, clinics: pgd.data?.clinics ?? null, launch: famLaunch } : undefined, tenureSel, fz), pgd);
   // This year's signups have no baseline (new clinics carry none), so Revenue Retention / NRR / Expansion / At-risk have
   // nothing to compare with; for that cut retention is the share of new clinics still ordering (2026-10-18).
   const curCell = (c: Cell): Cell => {
@@ -2604,6 +2639,7 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
                   <span>{f.family}</span>
                   <b>{f.orders.toFixed(0)} orders</b>
                   <em>{f.expectedOrders.toFixed(0)} exp · {g === null ? "—" : SP(g)} vs exp</em>
+                  {versionBadge(ver.byFamily.get(f.family), ver.asOf) ? <em className="fv-badge">{versionBadge(ver.byFamily.get(f.family), ver.asOf)}</em> : null}
                 </button>
               );
             })}
@@ -2611,8 +2647,8 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
           {famCards.some(f => isNewFam(f.family)) ? (
             <>
               <div className="rv-famgroup">
-                <b>New product releases</b>
-                <span>First order within the last {Math.round((launchQ?.newWithinDays ?? 60) / 30)} months, so there is no fair baseline: no expected orders, no on-track / behind colour. Shown with how long each has been live.</span>
+                <b>New &amp; relaunched</b>
+                <span>Launched or relaunched within the last {Math.round((launchQ?.newWithinDays ?? 60) / 30)} months (official launch dates, not the first order in the data), so there is no fair baseline: no expected orders, no on-track / behind colour. Shown with how long each has been live. A relaunch is a changed test, so its old baseline does not apply.</span>
               </div>
               <div className="rv-famcards rv-famcards-new">
                 {famCards.filter(f => isNewFam(f.family)).map(f => {
@@ -2621,13 +2657,15 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
                     <button type="button" key={f.family} data-tour={`rv-fam-${tourSlug(f.family)}`} className={`rv-famcard new${f.family === family ? " on" : ""}`} onClick={() => setWsFam(f.family)}>
                       <span>{f.family}</span>
                       <b>{f.orders.toFixed(0)} orders</b>
-                      <em>launched {l?.firstOrder} · {l?.daysLive}d live</em>
+                      <em>{l?.relaunch ? "relaunched" : "launched"} {l?.firstOrder} · {l?.daysLive}d live</em>
+                      {versionBadge(ver.byFamily.get(f.family), ver.asOf) ? <em className="fv-badge">{versionBadge(ver.byFamily.get(f.family), ver.asOf)}</em> : null}
                     </button>
                   );
                 })}
               </div>
             </>
           ) : null}
+          {scoped && ver.byFamily.get(family) ? <VersionPanel b={ver.byFamily.get(family)!} /> : null}
         </>
       ) : null}
       <div className="rv-tenure">
@@ -2973,11 +3011,115 @@ function ClinicCardBody({ detail, periodId, winLabel }: { detail: Book; periodId
 
       </div>
 
+      <Standing d={detail} periodId={periodId} />
+
       <div className="rv-cc-tables">
       <RepClinicPortfolio clinic={detail.clinic} periodId={detail.fallback?.periodId ?? periodId} />
       <RepFootprintNote clinic={detail.clinic} />
       <RepCustomerTable clinic={detail.clinic} periodId={detail.fallback?.periodId ?? periodId} />
       </div>
+    </div>
+  );
+}
+
+/** Colour per label for the history strip and the move chips (analytics/clinicLabels.ts). */
+const LABEL_FILL: Record<string, string> = {
+  retained_top20: "var(--vw-blue)",
+  retained_rest: "var(--vw-gray-20)",
+  lapsing: "var(--vw-warning-bg)",
+  new: "var(--vw-success)",
+  reactivated: "var(--vw-warning)",
+  churned: "var(--vw-error)",
+};
+/** "since last month / quarter" for a window id; null for the whole window. */
+const sinceWord = (periodId: string) => (periodId === "all" ? null : periodId.startsWith("q:") ? "since last quarter" : "since last month");
+
+/** Move chip for the clinic list: ▲ / ▼ with the label it came from. */
+function MoveChip({ move, prev }: { move?: string | null; prev?: string | null }) {
+  if (move !== "up" && move !== "down") return null;
+  return (
+    <span className={`rv-move rv-move-${move}`} title={prev ? `Was ${COHORT[prev] ?? prev}` : undefined}>
+      {move === "up" ? "▲ Up" : "▼ Down"}
+    </span>
+  );
+}
+
+/**
+ * Why the clinic has its label, whether it moved, and its last 12 months of labels (2026-11, analytics/clinicLabels.ts).
+ * The Top 20% list is the company's for this month: last-12-months revenue, the same in every window and for every rep.
+ */
+function Standing({ d, periodId }: { d: Book; periodId: string }) {
+  const label = COHORT[d.cohort] ?? d.cohort;
+  const gap = typeof d.typicalGap === "number" && d.typicalGap > 0 ? Math.round(d.typicalGap) : null;
+  const limit = d.isNew || gap === null ? 45 : Math.max(45, 3 * gap);
+  // A past window (Last month, Last quarter, …) shows the label as of its end: the reason is given as of that date, not with
+  // today's days since the last order, and the Top 20% rank below is today's list (2026-11-20).
+  const at = typeof d.cutoff === "string" && d.cutoff ? labelDateOf(periodId, d.cutoff) : null;
+  const pastAt = at && at !== d.cutoff ? at : null;
+  const since = pastAt ? null : (d.daysSinceLast as number | null);
+  const asOf = pastAt ? `As of ${fmtD(pastAt)}: ` : "";
+  const life =
+    pastAt && (d.cohort === "retained_top20" || d.cohort === "retained_rest")
+      ? `${asOf}ordering within its usual rhythm.`
+      : pastAt && d.cohort === "lapsing"
+      ? `${asOf}late against its own order rhythm (not yet at its churn line).`
+      : d.cohort === "churned"
+      ? since === null
+        ? `${asOf}no order within its churn line of ${limit} days${gap ? ` (3× its usual ${gap}-day gap, at least 45)` : ""}.`
+        : `No order for ${since} days; a clinic is churned after ${limit} days${gap ? ` (3× its usual ${gap}-day gap, at least 45)` : ""}.`
+      : d.cohort === "reactivated"
+        ? `${asOf}ordering again after a gap of ${limit}+ days; stays Reactivated for 90 days after the return.`
+        : d.cohort === "new"
+          ? `First order ${fmtD(d.firstOrder) || "this year"}.`
+          : gap && since !== null
+            ? since > gap
+              ? `Next order is overdue: usually every ${gap} days, last one ${since} days ago.`
+              : `Usually orders every ${gap} days; next expected in about ${gap - since} days.`
+            : null;
+  const onList = typeof d.tierRank === "number" && typeof d.tierCount === "number" && d.tierRank <= Math.ceil(d.tierCount * 0.2);
+  const t12 = typeof d.t12Revenue === "number" ? d.t12Revenue : null;
+  const tier =
+    t12 !== null && d.tierLine
+      ? onList
+        ? `${pastAt ? "Today: o" : "O"}n the Top 20% list: rank ${d.tierRank.toLocaleString("en-US")} of ${d.tierCount.toLocaleString("en-US")} · ${K(t12)} in the last 12 months · ${K(t12 - d.tierLine)} above the cut-off (${K(d.tierLine)})`
+        : `${pastAt ? "Today: n" : "N"}ot on the Top 20% list${d.tierRank ? `: rank ${d.tierRank.toLocaleString("en-US")} of ${d.tierCount.toLocaleString("en-US")}` : ""} · ${K(t12)} in the last 12 months · ${K(d.tierLine - t12)} short of the cut-off (${K(d.tierLine)})`
+      : null;
+  const word = sinceWord(periodId);
+  const hist: Array<{ date: string; cohort: string }> = d.labelHistory ?? [];
+  return (
+    <div className="rv-cc-standing">
+      <div className="rv-eyebrow">Standing · {label}</div>
+      {d.move === "up" || d.move === "down" ? (
+        <div className={`rv-standing-move rv-move-${d.move}`}>
+          {d.move === "up" ? "▲ Moved up" : "▼ Moved down"} from {COHORT[d.prevCohort] ?? d.prevCohort} to {label} {word ?? ""}
+        </div>
+      ) : d.move === "neutral" && d.prevCohort ? (
+        <div className="rv-standing-move">Was {COHORT[d.prevCohort] ?? d.prevCohort} {word ?? ""}</div>
+      ) : null}
+      <ul className="rv-standing-facts">
+        {life ? <li>{life.charAt(0).toUpperCase() + life.slice(1)}</li> : null}
+        {tier ? <li>{tier}</li> : null}
+        <li>
+          {typeof d.lifetimeRevenue === "number" ? `Lifetime revenue ${K(d.lifetimeRevenue)}` : null}
+          {d.sales ? `${typeof d.lifetimeRevenue === "number" ? " · " : ""}Rep ${d.sales}${d.teamLead && d.teamLead !== "—" ? ` (${d.teamLead}'s team)` : ""}` : null}
+        </li>
+      </ul>
+      {hist.length > 1 ? (
+        <div className="rv-standing-hist">
+          <div className="rv-standing-strip" role="img" aria-label="The clinic's label at each month-end">
+            {hist.map(h => (
+              <i key={h.date} title={`${fmtD(h.date)}: ${COHORT[h.cohort] ?? h.cohort}`} style={{ background: LABEL_FILL[h.cohort] ?? "var(--vw-gray-10)" }} />
+            ))}
+          </div>
+          <div className="rv-standing-key">
+            <span>{fmtD(hist[0].date)}</span>
+            {Object.entries(LABEL_FILL).map(([k, c]) => (
+              <span key={k}><i style={{ background: c }} />{COHORT[k] ?? k}</span>
+            ))}
+            <span>{fmtD(hist[hist.length - 1].date)}</span>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -3219,6 +3361,9 @@ export function FocusTable({
     name: string;
     state: string;
     cohort: string;
+    /** Label change since the window before (analytics/clinicLabels.ts): up / down / neutral, null when unchanged. */
+    move?: string | null;
+    prevCohort?: string | null;
     health?: string[];
     pstatus?: string[];
     actual: number;
@@ -3245,6 +3390,8 @@ export function FocusTable({
   const [term, setTerm] = useState("");
   const [health, setHealth] = useState("");
   const [pstatus, setPstatus] = useState("");
+  const [moved, setMoved] = useState<"" | "up" | "down" | "same">("");
+  const [cohortF, setCohortF] = useState("");
   const [sortKey, setSortKey] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [limit, setLimit] = useState<number | null>(null);
@@ -3278,11 +3425,31 @@ export function FocusTable({
     for (const r of rows ?? []) for (const p of r.pstatus ?? []) m.set(p, (m.get(p) ?? 0) + 1);
     return [...m].sort((a, b) => b[1] - a[1]);
   }, [rows]);
+  // Moves since the window before (month vs month, quarter vs quarter); none for the whole window.
+  const moveCounts = useMemo(() => {
+    let up = 0, down = 0, any = false;
+    for (const r of rows ?? []) {
+      if (r.move !== undefined) any = true;
+      if (r.move === "up") up++;
+      else if (r.move === "down") down++;
+    }
+    return any && periodId !== "all" ? { up, down, same: (rows ?? []).length - up - down } : null;
+  }, [rows, periodId]);
+  const moveOk = (m: string | null | undefined) =>
+    !moved || (moved === "same" ? m !== "up" && m !== "down" : m === moved);
+  // Cohort label for this window (top 20% / rest / new / reactivated / churned), in the usual order, with counts.
+  const cohortOptions = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const r of rows ?? []) if (r.cohort && COHORT[r.cohort]) m.set(r.cohort, (m.get(r.cohort) ?? 0) + 1);
+    return [...m].sort((a, b) => (COHORT_ORDER[a[0]] ?? 9) - (COHORT_ORDER[b[0]] ?? 9));
+  }, [rows]);
   const q = term.trim().toLowerCase();
   const filtered = (rows ?? []).filter(
     r =>
       (!health || (r.health ?? []).includes(health)) &&
       (!pstatus || (r.pstatus ?? []).includes(pstatus)) &&
+      (!cohortF || r.cohort === cohortF) &&
+      moveOk(r.move) &&
       (!q || r.name.toLowerCase().includes(q)),
   );
   const sorted = sortKey
@@ -3348,9 +3515,30 @@ export function FocusTable({
                   <option key={v} value={v}>{v} ({n})</option>
                 ))}
               </select>
-              {health || pstatus || q ? (
+              {cohortOptions.length > 1 ? (
+                <select className="rca-select" value={cohortF} onChange={e => setCohortF(e.target.value)} title="The clinic's label as of this window's end">
+                  <option value="">Cohort · any</option>
+                  {cohortOptions.map(([v, n]) => (
+                    <option key={v} value={v}>{COHORT[v]} ({n})</option>
+                  ))}
+                </select>
+              ) : null}
+              {moveCounts ? (
+                <select
+                  className={`rca-select${moved ? " rv-move-select" : ""}`}
+                  value={moved}
+                  onChange={e => setMoved(e.target.value as typeof moved)}
+                  title={`Label change ${sinceWord(periodId) ?? ""}: up = Rest to Top 20% or back from Churned; down = Top 20% to Rest or into Churned`}
+                >
+                  <option value="">Change · any</option>
+                  <option value="up">▲ Moved up ({moveCounts.up})</option>
+                  <option value="down">▼ Moved down ({moveCounts.down})</option>
+                  <option value="same">No change ({moveCounts.same})</option>
+                </select>
+              ) : null}
+              {health || pstatus || q || moved || cohortF ? (
                 <>
-                  <button type="button" className="rca-tab" onClick={() => { setHealth(""); setPstatus(""); setTerm(""); }}>
+                  <button type="button" className="rca-tab" onClick={() => { setHealth(""); setPstatus(""); setTerm(""); setMoved(""); setCohortF(""); }}>
                     clear
                   </button>
                   <span className="rca-filter-note">{filtered.length} of {rows.length} listed clinics</span>
@@ -3402,7 +3590,7 @@ export function FocusTable({
                     <Fragment key={r.clinic}>
                       <tr
                         data-tour={i === 0 ? "list-first-row" : undefined}
-                        className={`rv-focus-tr${expanded === r.clinic ? " is-open" : ""}`}
+                        className={`rv-focus-tr${expanded === r.clinic ? " is-open" : ""}${r.move === "up" || r.move === "down" ? ` rv-tr-${r.move}` : ""}`}
                         onClick={() => setExpanded(cur => (cur === r.clinic ? null : r.clinic))}
                       >
                         <td>{sortKey || limit ? i + 1 : r.rank}</td>
@@ -3411,7 +3599,7 @@ export function FocusTable({
                           {detail ? <small className="rv-rowdetail">{detail(r.clinic)}</small> : null}
                         </td>
                         <td>{r.state}</td>
-                        <td>{COHORT[r.cohort] ?? r.cohort}</td>
+                        <td>{COHORT[r.cohort] ?? r.cohort} <MoveChip move={r.move} prev={r.prevCohort} /></td>
                         {(extraCols ?? []).map(c => <td key={c.key} className="rca-num">{c.fmt(c.value(r.clinic))}</td>)}
                         {gap ? <td className="rca-num bad">{gap(r.clinic) > 0 ? gap(r.clinic).toFixed(1) : "—"}</td> : null}
                         <td className="rca-num">{r.baseline !== undefined ? K(r.baseline) : "—"}</td>
@@ -3767,7 +3955,21 @@ const PILLAR_COLOR: Record<PKey, string> = {
 const WEIGHT: Record<string, number> = { behind: 1.5, watch: 1.15, good: 1 };
 const hrsFor = (n: number, per: number) => Math.max(1, Math.min(10, Math.ceil(n * per)));
 
-type ActionRow = { est?: number; ids?: string[]; id: string; p: PKey; label: string; detail: string; hrs: number; up: number; pr: number; exp: number; score: number; inPlan?: boolean };
+type ActionRow = {
+  est?: number; ids?: string[]; id: string; p: PKey; label: string; detail: string; hrs: number; up: number; pr: number;
+  /** Expected dollars on its own. */
+  exp: number;
+  /** Expected dollars it adds after the actions above it (each clinic counted once, src/lib/planImpact.ts marginalFill). */
+  mexp: number;
+  /** Its clinics already covered by actions above it. */
+  overlap: number;
+  /** Marginal $ per hour x pillar weight: the ranking. */
+  score: number;
+  inPlan?: boolean;
+  /** The Growth opportunity this action carries out, and whether the team committed to it (else Suggested). */
+  growth?: string;
+  growthKind?: "committed" | "suggested" | null;
+};
 
 /** What each action's upside dollars are (weekly), shown in the plan's "how expected revenue is calculated" panel. */
 const UPSIDE_BASIS: Record<string, string> = {
@@ -3800,11 +4002,11 @@ function touchRate(b: Book): { pr: number; n: number; own: number | null } {
 }
 
 /** Product actions from the status model (STOPPED / DECLINING per test) and the product mix. Dollars are weekly. */
-function productActions(b: Book, pgd: ReturnType<typeof usePG>, famName: string, fz?: FzResp): Array<Omit<ActionRow, "exp" | "score" | "pr"> & { prMul: number }> {
+function productActions(b: Book, pgd: ReturnType<typeof usePG>, famName: string, fz?: FzResp): Array<Omit<ActionRow, "exp" | "score" | "pr" | "mexp" | "overlap"> & { prMul: number }> {
   const d = pgd.data as ({ clinics: PGClinic[]; baseWeeks?: number } | null);
   if (!d || !d.baseWeeks) return [];
   const wk = d.baseWeeks;
-  const out: Array<Omit<ActionRow, "exp" | "score" | "pr"> & { prMul: number }> = [];
+  const out: Array<Omit<ActionRow, "exp" | "score" | "pr" | "mexp" | "overlap"> & { prMul: number }> = [];
   const famsOfClinic = (c: PGClinic) => Object.keys(c.base ?? {});
   // Weekly baseline revenue of the families a clinic stopped / is declining on (test names run longer than the family name).
   const lost = (status: string) => {
@@ -3849,13 +4051,13 @@ function productActions(b: Book, pgd: ReturnType<typeof usePG>, famName: string,
 }
 
 /** Everything the plan ranks: the scorecard's opportunity pools, the lifecycle and touch pools, and the product actions. */
-function rankActions(b: Book, fams: Wins, plan: PlanState, pgd?: ReturnType<typeof usePG>, famName = "Hormone Zoomer", fz?: FzResp): ActionRow[] {
+function rankActions(b: Book, fams: Wins, plan: PlanState, pgd?: ReturnType<typeof usePG>, famName = "Hormone Zoomer", fz?: FzResp, growth?: GrowthPlan | null): ActionRow[] {
   const o = b.opp;
   if (!o) return [];
   const st = pillarStatus(b, fams);
   const tr = touchRate(b);
-  const raw: Array<Omit<ActionRow, "exp" | "score" | "pr"> & { prMul: number }> = [];
-  const add = (n: number | undefined, a: Omit<ActionRow, "exp" | "score" | "pr" | "hrs" | "detail"> & { detail: string; per: number; prMul: number }) => {
+  const raw: Array<Omit<ActionRow, "exp" | "score" | "pr" | "mexp" | "overlap"> & { prMul: number; prFix?: number }> = [];
+  const add = (n: number | undefined, a: Omit<ActionRow, "exp" | "score" | "pr" | "hrs" | "detail" | "mexp" | "overlap"> & { detail: string; per: number; prMul: number }) => {
     if (!n) return;
     const { per, ...rest } = a;
     raw.push({ ...rest, hrs: hrsFor(n, per) });
@@ -3876,26 +4078,82 @@ function rankActions(b: Book, fams: Wins, plan: PlanState, pgd?: ReturnType<type
   add(o.idle?.n, { ids: o.idle?.ids, id: "idle", p: "Retention", label: "First touch for the biggest idle clinics", detail: `${o.idle?.n} untouched clinics with no order this week`, per: 0.25, up: o.idle?.up, prMul: 0.7 });
   add(o.gap?.n, { ids: o.gap?.ids, id: "gap", p: "Retention", label: "Close the gap: the clinics behind goal", detail: `${o.gap?.n} clinics make up most of this week's shortfall`, per: 0.3, up: o.gap?.up, prMul: 0.5 });
   if (pgd) raw.push(...productActions(b, pgd, famName, fz));
-  const rows: ActionRow[] = raw
-    .map(({ prMul, ...a0 }) => {
-      const set = plan.hrs?.[a0.id];
-      // `est` keeps the estimate so the page can show what the rep changed.
-      const a = { ...a0, est: a0.hrs, hrs: set && set > 0 ? set : a0.hrs };
-      const pr = Math.min(0.9, tr.pr * prMul);
-      const exp = a.up * pr;
-      const w = plan.weighted ? WEIGHT[st[a.p] ?? "good"] ?? 1 : 1;
-      return { ...a, pr, exp, score: (exp / a.hrs) * w };
-    })
-    .sort((a, b2) => b2.score - a.score);
-  let used = 0;
-  for (const r of rows) if (plan.pins[r.id] === "in") { used += r.hrs; r.inPlan = true; }
-  for (const r of rows) if (!r.inPlan && plan.pins[r.id] !== "out" && used + r.hrs <= plan.sellHours) { used += r.hrs; r.inPlan = true; }
-  return rows;
+  // Committed Growth opportunities (src/lib/planLink.ts): the same work already here is tagged; the rest is added with the committed rate
+  // change as its likelihood.
+  // Every Growth opportunity that is not Dropped: committed ones fill in like any action, suggested ones wait for a pin.
+  if (growth) {
+    const have = new Set(raw.map(r => r.id));
+    const { tags, extra } = growthActions(growth.opps, have);
+    for (const r of raw) if (tags[r.id]) { r.growth = tags[r.id].name; r.growthKind = tags[r.id].committed ? "committed" : null; }
+    for (const g of extra) raw.push({ ids: g.ids, id: g.id, p: g.p as PKey, label: g.label, detail: g.detail, hrs: hrsFor(g.n, 0.25), up: g.up, prMul: 1, prFix: g.pr, growth: g.label, growthKind: g.committed ? "committed" : "suggested" });
+  }
+  const scored = raw.map(({ prMul, prFix, ...a0 }) => {
+    const set = plan.hrs?.[a0.id];
+    // `est` keeps the estimate so the page can show what the rep changed.
+    const a = { ...a0, est: a0.hrs, hrs: set && set > 0 ? set : a0.hrs };
+    const pr = prFix ?? Math.min(0.9, tr.pr * prMul);
+    const w = plan.weighted ? WEIGHT[st[a.p] ?? "good"] ?? 1 : 1;
+    return { ...a, pr, exp: a.up * pr, w, pin: plan.pins[a.id], defaultOut: a.growthKind === "suggested" };
+  });
+  // Fill by marginal $ per hour, each clinic counted once (src/lib/planImpact.ts marginalFill).
+  return marginalFill(scored, plan.sellHours).map(({ w: _w, pin: _pin, defaultOut: _d, mscore, ...r }) => ({ ...r, score: mscore }));
+}
+
+/** Growth opportunities the team committed to, sized for this rep's (or team's) own clinics. */
+type GrowthPlan = { opps: Opp[] };
+
+/**
+ * The committed Growth opportunities at this scope (2026-11-20). Nothing is fetched until the team has committed at least one: then the
+ * same sizing as the Growth page (src/lib/growthOpps.ts discover) runs on this book's whole analysis window, with the company-wide lists
+ * (Gut Zoomer lists, dormant providers, lapsed Gut Zoomer) cut to these clinics on the engine. Opportunities that need the product-mix
+ * worksheet (baseline candidates, whitespace pairs) are left to the plan's own actions.
+ */
+function useGrowthPlan(sales: string, on = true): GrowthPlan | null {
+  // Saved Growth decisions (status and target); opportunities nobody saved use their defaults and come in as Suggested.
+  const committed = useQuery(api.growth.committed, sales && on ? { password: pw() } : "skip") as Record<string, { status: string; tgt?: number }> | undefined;
+  const any = !!committed;
+  const bookAll = useRcaQuery(api.repView.book, any ? { password: pw(), periodId: "all", sales } : "skip");
+  const rowsQ = useRcaQuery(api.repView.rowsByFocus, any ? { password: pw(), periodId: "all", sales, focus: "" } : "skip");
+  const lapsedQ = useRcaQuery(api.growth.lapsedFor, any ? { password: pw(), sales } : "skip");
+  const fzQ = useRcaQuery(api.fzScores.clinics, any ? { password: pw(), periodId: "all", sales } : "skip");
+  const runInputs = useRcaAction(api.growth.repInputs);
+  const runSwitch = useRcaAction(api.families.switchClinicsAction);
+  const [extra, setExtra] = useState<{ gut: GutLite | null; providers: ProviderLite[] | null; switchers: SwitchLite | null } | null>(null);
+  useEffect(() => {
+    if (!any || !sales) return;
+    let live = true;
+    Promise.all([
+      runInputs({ password: pw(), sales }).catch(() => null),
+      runSwitch({ password: pw(), periodId: "all", down: "Total Tox", up: "Toxin Zoomer", limit: 300, sales }).catch(() => null),
+    ]).then(([inp, sw]) => {
+      if (!live) return;
+      setExtra({
+        gut: (inp?.gut as GutLite | null) ?? null,
+        providers: (inp?.providers as ProviderLite[] | null) ?? null,
+        switchers: sw ? { counts: sw.counts, groupDelta: sw.groupDelta, rows: sw.rows.map(x => ({ clinic: x.clinic, klass: x.klass, downDelta: x.downDelta, upDelta: x.upDelta, netDelta: x.netDelta })) } : null,
+      });
+    });
+    return () => { live = false; };
+  }, [any, sales, runInputs, runSwitch]);
+  return useMemo(() => {
+    if (!any || !committed || !bookAll?.ready || !rowsQ?.ready) return null;
+    const rows = rowsQ.rows as unknown as ClinicLite[];
+    const fz: FzLite | null = fzQ?.ready ? { clinics: fzQ.clinics.map(c => ({ clinic: c.clinic, products: c.products.map(x => ({ area: x.area, open: x.open, low: x.low, high: x.high, likely: x.likely })) })) } : null;
+    const lapsed: LapsedLite[] | null = lapsedQ?.ready ? (lapsedQ.rows as LapsedLite[]) : null;
+    const days = (bookAll as { days?: number }).days ?? 365;
+    const defs = discover({ windowDays: days, book: bookAll as never, rows, lapsed, fz, whitespace: null, providers: extra?.providers ?? null, gut: extra?.gut ?? null, switchers: extra?.switchers ?? null, families: null });
+    const opps = defs
+      .map(d => resolve(d, committed[d.id] ? { status: committed[d.id].status as Saved["status"], tgt: committed[d.id].tgt } : {}))
+      .filter(o => o.status !== "Dropped");
+    return opps.length ? { opps } : null;
+  }, [any, committed, bookAll, rowsQ, fzQ, lapsedQ, extra]);
 }
 
 /** One ranking for the Today strip and the plan page. */
-function usePlanRows(b: Book | null, fams: Wins, plan: PlanState, sales: string, periodId: string): ActionRow[] {
+function usePlanRows(b: Book | null, fams: Wins, plan: PlanState, sales: string, periodId: string, withGrowth = false): ActionRow[] {
   const pgd = usePG(sales, periodId);
+  // Growth opportunities need several company-wide lists, so they load only on the week plan itself.
+  const growth = useGrowthPlan(sales, withGrowth);
   const famName = useMemo(() => {
     const t = new Map<string, number>();
     for (const c of pgd.data?.clinics ?? []) for (const [f, n] of Object.entries(c.life)) t.set(f, (t.get(f) ?? 0) + n);
@@ -3904,7 +4162,7 @@ function usePlanRows(b: Book | null, fams: Wins, plan: PlanState, sales: string,
   }, [pgd.data]);
   // The plan is this week's plan, so its FZ numbers are this week's too: the same as the agenda's "This week" window.
   const fz = useFz(sales, periodId);
-  return useMemo(() => (b ? rankActions(b, fams, plan, pgd, famName, fz) : []), [b, fams, plan, pgd, famName, fz]);
+  return useMemo(() => (b ? rankActions(b, fams, plan, pgd, famName, fz, growth) : []), [b, fams, plan, pgd, famName, fz, growth]);
 }
 
 function NextBestAction({ rows, onPlan }: { rows: ActionRow[]; onPlan: () => void }) {
@@ -3919,7 +4177,7 @@ function NextBestAction({ rows, onPlan }: { rows: ActionRow[]; onPlan: () => voi
       </div>
       <div className="rv-nba-num">
         <div className="rv-nba-ph">{K(a.score)}/h</div>
-        <div className="rv-nba-sub">{a.hrs}h · {K(a.exp)} expected</div>
+        <div className="rv-nba-sub">{a.hrs}h · {K(a.mexp)} expected</div>
       </div>
       <button type="button" className="rv-nba-btn" onClick={onPlan}>See my week</button>
     </div>
@@ -4104,32 +4362,74 @@ function RepNewsBanner({ sales, onOpenNews, onGetClinics }: { sales: string; onO
   return <NewsBanner announcement={a} audienceLabel="every rep" showCta={!!(fz?.ready && fz.totals.clinics)} onCta={onGetClinics} onOpenNews={onOpenNews} />;
 }
 
+/** Week plan sections a rep can move and fold (2026-11-20); the order and folds are kept per rep in this browser. */
+type WpSection = "scorecard" | "hours" | "queue";
+const WP_DEFAULT: WpSection[] = ["scorecard", "hours", "queue"];
+type WpLayout = { order: WpSection[]; folded: Partial<Record<WpSection, boolean>> };
+function useWeekLayout(sales: string) {
+  const key = `rv-week-layout2:${sales}`;
+  const read = (): WpLayout => {
+    try {
+      const v = JSON.parse(localStorage.getItem(key) || "null") as WpLayout | null;
+      if (v && Array.isArray(v.order)) {
+        const order = [...v.order.filter(x => WP_DEFAULT.includes(x)), ...WP_DEFAULT.filter(x => !v.order.includes(x))];
+        return { order, folded: v.folded ?? {} };
+      }
+    } catch { /* the default layout */ }
+    return { order: WP_DEFAULT, folded: {} };
+  };
+  const [lay, setLay] = useState<WpLayout>(read);
+  useEffect(() => setLay(read()), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const save = (n: WpLayout) => {
+    setLay(n);
+    try { localStorage.setItem(key, JSON.stringify(n)); } catch { /* kept for this visit only */ }
+  };
+  return {
+    lay,
+    move: (id: WpSection, d: -1 | 1) => {
+      const o = [...lay.order];
+      const i = o.indexOf(id), j = i + d;
+      if (i < 0 || j < 0 || j >= o.length) return;
+      [o[i], o[j]] = [o[j], o[i]];
+      save({ ...lay, order: o });
+    },
+    fold: (id: WpSection) => save({ ...lay, folded: { ...lay.folded, [id]: !lay.folded[id] } }),
+    reset: () => save({ order: WP_DEFAULT, folded: {} }),
+    custom: lay.order.join() !== WP_DEFAULT.join() || Object.values(lay.folded).some(Boolean),
+  };
+}
+
+const SOURCE_LABEL = { scorecard: "Scorecard", "growth-committed": "Growth · committed", "growth-suggested": "Growth · suggested" } as const;
+
 function WeekPlan({ b, fams, plan, onPlan, sales, periodId }: { sales: string; periodId: string; b: Book; fams: Wins; plan: PlanState; onPlan: (p: PlanState) => void }) {
-  const rows = usePlanRows(b, fams, plan, sales, periodId);
+  const rows = usePlanRows(b, fams, plan, sales, periodId, true);
   const st = pillarStatus(b, fams);
-  const [focus, setFocus] = useState<{ focus: string; label: string } | null>(null);
-  const rowsQ = useRcaQuery(api.repView.rowsByFocus, sales && focus && periodId ? { password: pw(), periodId, sales, focus: focus.focus } : "skip");
-  const openIds = (ids: string[] | undefined, label: string) =>
-    ids?.length && setFocus(f => (f?.label === label ? null : { focus: `ids:${ids.join(",")}`, label }));
   const paceQ = useRcaQuery(api.repView.pace, sales && periodId ? { password: pw(), periodId, sales } : "skip");
   const gp = paceQ?.ready ? paceQ : null;
   const tr = touchRate(b);
-  const [pillarSel, setPillarSel] = useState<PKey | null>(null);
+  const layout = useWeekLayout(sales);
+  const [filt, setFilt] = useState<QueueFilter>({ show: "all" });
+  // The expanded action: what it does to the scorecard, and its clinic list. Expanding never moves it in or out of the plan.
+  const [sel, setSel] = useState<string | null>(null);
+  const selRow = sel ? rows.find(r => r.id === sel) ?? null : null;
+  const clinicsQ = useRcaQuery(api.repView.rowsByFocus, sales && periodId && selRow?.ids?.length ? { password: pw(), periodId, sales, focus: `ids:${selRow.ids.join(",")}` } : "skip");
   const inPlan = rows.filter(r => r.inPlan);
-  const shownRows = pillarSel ? rows.filter(r => r.p === pillarSel) : rows;
+  const shownRows = filterQueue(rows.map(r => ({ ...r, mscore: r.score, inPlan: !!r.inPlan })), filt, st as Record<string, string>);
+  const filtersOn = !!(filt.pillar || filt.highRoi || filt.source || (filt.show && filt.show !== "all") || filt.behind);
   const setHrs = (id: string, v: number) => {
     const hrs = { ...(plan.hrs ?? {}) };
     if (Number.isFinite(v) && v > 0) hrs[id] = Math.min(40, Math.round(v * 2) / 2); else delete hrs[id];
     onPlan({ ...plan, hrs });
   };
   const used = inPlan.reduce((s, r) => s + r.hrs, 0);
-  const expTotal = inPlan.reduce((s, r) => s + r.exp, 0);
+  // Marginal dollars: each clinic once across the plan, so these add up.
+  const expTotal = inPlan.reduce((s, r) => s + r.mexp, 0);
   const pillars = (Object.keys(PILLAR_COLOR) as PKey[]).map(p => {
     const rs = inPlan.filter(r => r.p === p);
     const hrs = rs.reduce((s, r) => s + r.hrs, 0);
-    const ex = rs.reduce((s, r) => s + r.exp, 0);
+    const ex = rs.reduce((s, r) => s + r.mexp, 0);
     const mult = plan.weighted ? WEIGHT[st[p] ?? "good"] ?? 1 : 1;
-    return { p, hrs, ex, raw: hrs ? ex / hrs : 0, ph: hrs ? (ex / hrs) * mult : 0 };
+    return { p, hrs, ex, raw: hrs ? ex / hrs : 0, ph: hrs ? (ex / hrs) * mult : 0, n: rows.filter(r => r.p === p).length };
   }).sort((a, c) => c.ph - a.ph);
   const top = pillars[0];
   const overhead = 40 - plan.sellHours;
@@ -4140,134 +4440,276 @@ function WeekPlan({ b, fams, plan, onPlan, sales, periodId }: { sales: string; p
     onPlan({ ...plan, pins });
   };
   const statusLabel = (p: string) => (st[p] === "behind" ? "Behind" : st[p] === "watch" ? "Watch" : "On track");
+  // Dials and cells (src/lib/planImpact.ts): heading now, with the plan, and with or without the expanded action.
+  const k = b.kpi as { atRisk?: number; churnRate?: number | null; churnBase?: number; churnedIds?: string[] };
+  const listOf = (id: string) => rows.find(r => r.id === id)?.ids ?? [];
+  const lapsingIds: string[] = (b as { lapsingIds?: string[] }).lapsingIds ?? [];
+  const cellsIn: CellIn[] = [
+    { label: "At-risk customers", ids: b.opp?.atRisk?.ids ?? [], now: k.atRisk ?? 0 },
+    { label: "Lapsing clinics", ids: lapsingIds, now: lapsingIds.length },
+    { label: "Customer churn", ids: k.churnedIds ?? [], now: k.churnRate ?? 0, base: k.churnBase ?? 0 },
+    { label: "FZ cross-sell clinics", ids: listOf("crosssell"), now: listOf("crosssell").length },
+    { label: "Product whitespace (FZ)", ids: listOf("whitespace"), now: listOf("whitespace").length },
+  ];
+  const planRows: PlanRow[] = inPlan.map(r => ({ id: r.id, p: r.p, ids: r.ids, exp: r.exp, pr: r.pr }));
+  const dials = gp && gp.plan > 0 ? dialImpact(planRows, gp) : [];
+  const selImp = selRow ? actionImpact(planRows, { id: selRow.id, p: selRow.p, ids: selRow.ids, exp: selRow.exp, pr: selRow.pr }, gp && gp.plan > 0 ? gp : null, cellsIn) : null;
+  const pct = (x: number, g: number) => (g > 0 ? Math.round((x / g) * 100) : 0);
+  const growthLoading = !rows.some(r => r.growthKind);
+
+  const dialTiles = dials.length ? (
+    <div className="rv-wp-dials">
+      {dials.map(d => {
+        const b0 = selImp?.dialsBefore.find(x => x.key === d.key), a0 = selImp?.dialsAfter.find(x => x.key === d.key);
+        const dv = b0 && a0 ? a0.withPlan - b0.withPlan : 0;
+        const now = pct(d.now, d.goal), withP = pct(d.withPlan, d.goal);
+        return (
+          <div key={d.key} className={`rv-wp-dial${d.key === "combined" ? " is-total" : ""}`}>
+            <div className="rv-wp-kl">{d.label}</div>
+            <div className="rv-wp-dial-v"><b>{K(d.now)}</b><span> heading to · goal {K(d.goal)}</span></div>
+            <div className="rv-wp-dial-bar" aria-hidden>
+              <i className="now" style={{ width: `${Math.min(100, now)}%` }} />
+              <i className="plan" style={{ left: `${Math.min(100, now)}%`, width: `${Math.max(0, Math.min(100, withP) - Math.min(100, now))}%` }} />
+              <em style={{ left: "100%" }} />
+            </div>
+            <div className="rv-wp-dial-s">
+              {now}% of goal now → <b className={withP >= 100 ? "good" : ""}>{withP}% with the plan</b> ({K(d.withPlan)})
+            </div>
+            {selRow ? (
+              <div className="rv-wp-dial-sel">{dv >= 0.5 ? `${selImp?.inPlan ? "This action brings" : "Adding it brings"} +${K(dv)} · ${pct(b0!.withPlan, d.goal)}% → ${pct(a0!.withPlan, d.goal)}%` : "This action does not move this dial"}</div>
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  ) : null;
+
+  const gapCard = gp && gp.plan > 0 ? (() => {
+    const gap = Math.max(0, gp.plan - gp.heading);
+    const exNew = Math.max(0, (gp.newPlan ?? 0) - (gp.newHeading ?? 0)), exOld = Math.max(0, (gp.existingPlan ?? 0) - (gp.existingHeading ?? 0));
+    const cover = gap ? Math.min(1, expTotal / gap) : 1;
+    return (
+      <div className="rv-wp-gap2">
+        <div className="rv-wp-ch"><h3>Gap to goal this week<Info k="gap" /></h3></div>
+        <div className="rv-wp-gapnums">
+          <div><span>Heading</span><b>{K(gp.heading)}</b></div>
+          <div><span>Goal</span><b>{K(gp.plan)}</b></div>
+          <div><span>{gap ? "Shortfall" : "Ahead by"}</span><b className={gap ? "bad" : "good"}>{K(gap || gp.heading - gp.plan)}</b></div>
+          <div><span>Plan expects</span><b className="g">{K(expTotal)}</b></div>
+        </div>
+        {gap ? (
+          <>
+            <div className="rv-wp-pb big"><i style={{ width: `${cover * 100}%`, background: cover >= 1 ? "#16a34a" : "#3b82f6" }} /></div>
+            <p className="rv-wp-ks">
+              {cover >= 1 ? "The plan more than covers the shortfall." : `The plan covers ${Math.round(cover * 100)}% of the shortfall.`}
+              {gp.existingPlan != null && gp.newPlan != null ? ` Existing clinics ${gp.existingHeading >= gp.existingPlan ? `${K(gp.existingHeading - gp.existingPlan)} ahead` : `${K(exOld)} short`}, new business ${(gp.newHeading ?? 0) >= gp.newPlan ? `${K((gp.newHeading ?? 0) - gp.newPlan)} ahead` : `${K(exNew)} short`}.` : ""}
+              {cover < 1 ? " Add hours or pin more actions in to close it." : ""}
+            </p>
+          </>
+        ) : <p className="rv-wp-ks">Pace is at or above the weekly goal; the plan is about protecting it.</p>}
+      </div>
+    );
+  })() : null;
+
+  /** The expanded action: what it does to your dials and scorecard cells, then its clinics. */
+  const expanded = (r: ActionRow) => {
+    if (!selImp) return null;
+    const dialMoves = selImp.dialsAfter
+      .map(a => ({ a, b: selImp.dialsBefore.find(x => x.key === a.key)! }))
+      .filter(x => x.b && x.a.withPlan - x.b.withPlan >= 0.5);
+    const cellMoves = selImp.cellsAfter
+      .map((a, i) => ({ a, b: selImp.cellsBefore[i] }))
+      .filter(x => Math.abs(x.b.after - x.a.after) > 1e-9);
+    const f = (c: { rate: boolean }, x: number) => (c.rate ? P(x) : String(Math.round(x * 10) / 10));
+    return (
+      <div className="rv-plan-exp" onClick={ev => ev.stopPropagation()}>
+        <div className="rv-plan-exp-h">
+          {selImp.inPlan ? "In your plan, this action brings" : "If you add it to your plan, it brings"} <b className="g">{K(selImp.dollars)}</b> expected this week
+          {r.overlap ? <span className="rv-wp-ks"> ({K(r.exp)} on its own; {r.overlap} of its clinics are already in actions above)</span> : null}
+        </div>
+        <div className="rv-plan-exp-chips">
+          {dialMoves.map(({ a, b: b0 }) => (
+            <span key={a.key} className="rv-plan-chip"><b>{a.label}</b> +{K(a.withPlan - b0.withPlan)} · {pct(b0.withPlan, a.goal)}% → {pct(a.withPlan, a.goal)}% of goal</span>
+          ))}
+          {cellMoves.map(({ a, b: b0 }) => (
+            <span key={a.label} className="rv-plan-chip"><b>{a.label}</b> {f(a, b0.after)} → {f(a, a.after)}</span>
+          ))}
+          {!dialMoves.length && !cellMoves.length ? <span className="rv-wp-ks">No measurable change to the dials or cells this week.</span> : null}
+        </div>
+        <p className="rv-wp-ks">{r.ids?.length ? `The ${r.ids.length} clinics are listed below the action plan.` : "No clinic list for this action."}</p>
+      </div>
+    );
+  };
+
+  const sections: Record<WpSection, { title: string; info?: string; body: React.ReactNode }> = {
+    scorecard: {
+      title: "This week's scorecard",
+      info: "week",
+      body: (
+        <>
+          {dialTiles}
+          {gapCard}
+          {!dialTiles && !gapCard ? <p className="rv-wp-ks">Loading this week's dials…</p> : null}
+        </>
+      ),
+    },
+    hours: {
+      title: "Your hours",
+      info: "hours",
+      body: (
+        <>
+          <div className="rv-wp-kpis">
+            <div className="rv-wp-k">
+              <div className="rv-wp-kl">Hours I can sell</div>
+              <div className="rv-wp-step">
+                <button type="button" onClick={() => onPlan({ ...plan, sellHours: Math.max(10, plan.sellHours - 1) })}>−</button>
+                <span>{plan.sellHours}</span>
+                <button type="button" onClick={() => onPlan({ ...plan, sellHours: Math.min(40, plan.sellHours + 1) })}>+</button>
+              </div>
+              <div className="rv-wp-ks">{overhead}h of the 40 go to admin, meetings and travel</div>
+            </div>
+            <div className="rv-wp-k">
+              <div className="rv-wp-kl">Hours planned</div>
+              <div className="rv-wp-kv">{used}<small> / {plan.sellHours}h</small></div>
+              <div className="rv-wp-ks">{free > 0 ? `${free}h still free` : "Fully booked"}</div>
+            </div>
+            <div className="rv-wp-k">
+              <div className="rv-wp-kl">Expected revenue</div>
+              <div className="rv-wp-kv g">{K(expTotal)}</div>
+              <div className="rv-wp-ks">{K(expTotal / Math.max(used, 1))} per hour planned</div>
+            </div>
+            <button type="button" className={`rv-wp-k rv-wp-tog${plan.weighted ? " on" : ""}`} onClick={() => onPlan({ ...plan, weighted: !plan.weighted })}>
+              <div className="rv-wp-kl">Favour pillars that are behind <b>{plan.weighted ? "ON" : "OFF"}</b></div>
+              <div className="rv-wp-ks2">Behind pillars score x1.5, watch x1.15. Turn off to rank on revenue per hour alone.</div>
+            </button>
+          </div>
+          <div className="rv-hours-key">
+            <span><i style={{ background: "#e5e7eb" }} />Admin and meetings</span>
+            {(Object.keys(PILLAR_COLOR) as PKey[]).map(p => <span key={p}><i style={{ background: PILLAR_COLOR[p] }} />{p}</span>)}
+          </div>
+          <div className="rv-hours">
+            {overhead > 0 ? <i style={{ flex: overhead, background: "#e5e7eb", color: "#6b7280" }}>{overhead >= 5 ? "Admin" : ""}</i> : null}
+            {(Object.keys(PILLAR_COLOR) as PKey[]).flatMap(p => inPlan.filter(r => r.p === p).map(r => (
+              <i key={r.id} style={{ flex: r.hrs, background: PILLAR_COLOR[p], color: p === "New Business" ? "#0f172a" : "#fff" }} title={`${r.label} · ${r.hrs}h`}>{r.hrs >= 2 ? `${r.hrs}h` : ""}</i>
+            )))}
+            {free > 0 ? <i style={{ flex: free, background: "#f3f4f6", color: "#6b7280" }}>{free >= 3 ? "free" : ""}</i> : null}
+          </div>
+        </>
+      ),
+    },
+    queue: {
+      title: "Action plan",
+      info: "queue",
+      body: (
+        <div className="rv-plan-grid">
+          <div className="rv-wp-card p0">
+            <div className="rv-wp-ch pad"><div><h2>Which pillar first<Info k="pillar" /></h2><p className="rv-wp-ks">Ranked by weighted revenue per hour of what is in your plan. Click one to filter the actions.</p></div></div>
+            {pillars.map((p, i) => (
+              <button type="button" key={p.p} className={`rv-wp-pil${i === 0 ? " top" : ""}${filt.pillar === p.p ? " sel" : ""}`} onClick={() => setFilt(f => ({ ...f, pillar: f.pillar === p.p ? null : p.p }))} title={filt.pillar === p.p ? "Show every pillar again" : `Show only ${p.p} actions`}>
+                <div className="rv-wp-pr">
+                  <span><em>{i + 1}</em> <b>{p.p}</b> <i className={st[p.p] === "behind" ? "bad" : st[p.p] === "watch" ? "watch" : "good"} /></span>
+                  <span className="g">{K(p.raw)}/h</span>
+                </div>
+                <div className="rv-wp-pr s"><span>{statusLabel(p.p)} · {p.n} action{p.n === 1 ? "" : "s"}</span><span>{p.hrs}h · {K(p.ex)}</span></div>
+                <div className="rv-wp-pb"><i style={{ width: `${pillars[0].raw ? (p.raw / pillars[0].raw) * 100 : 0}%`, background: PILLAR_COLOR[p.p as PKey] }} /></div>
+              </button>
+            ))}
+          </div>
+          <div className="rv-wp-card p0">
+            <div className="rv-wp-ch pad"><div><h2>Actions<Info k="queue" /></h2><p className="rv-wp-ks">Scorecard actions and Growth opportunities, ranked by the revenue per hour each adds after the actions above it (a clinic counts once). Click an action to see how it moves your scorecard; its clinics list below the plan. Use the In plan / Out switch to change your plan. Suggested Growth actions stay out until you add them.</p></div></div>
+            <div className="rv-wp-filters" role="group" aria-label="Filter the actions">
+              <select value={filt.pillar ?? ""} onChange={e => setFilt(f => ({ ...f, pillar: e.target.value || null }))} aria-label="Pillar">
+                <option value="">Pillar · any</option>
+                {(Object.keys(PILLAR_COLOR) as PKey[]).map(p => <option key={p} value={p}>{p}</option>)}
+              </select>
+              <select value={filt.source ?? ""} onChange={e => setFilt(f => ({ ...f, source: (e.target.value || null) as QueueFilter["source"] }))} aria-label="Source">
+                <option value="">Source · any</option>
+                {(Object.keys(SOURCE_LABEL) as Array<keyof typeof SOURCE_LABEL>).map(s2 => <option key={s2} value={s2}>{SOURCE_LABEL[s2]}</option>)}
+              </select>
+              <span className="rv-win-toggle">
+                {(["all", "in", "out"] as const).map(v => (
+                  <button key={v} type="button" className={`rca-tab${(filt.show ?? "all") === v ? " is-active" : ""}`} onClick={() => setFilt(f => ({ ...f, show: v }))}>{v === "all" ? "All" : v === "in" ? "In plan" : "Out"}</button>
+                ))}
+              </span>
+              <button type="button" className={`rv-wp-chip${filt.highRoi ? " on" : ""}`} onClick={() => setFilt(f => ({ ...f, highRoi: !f.highRoi }))} title="Only the top third of actions by revenue per hour">High ROI</button>
+              <button type="button" className={`rv-wp-chip${filt.behind ? " on" : ""}`} onClick={() => setFilt(f => ({ ...f, behind: !f.behind }))} title="Only pillars that are Behind or Watch on your scorecard">Behind pillars</button>
+              <span className="rv-wp-ks">Showing {shownRows.length} of {rows.length}{growthLoading ? " · Growth opportunities loading…" : ""}</span>
+              {filtersOn ? <button type="button" className="rv-plan-cl" onClick={() => setFilt({ show: "all" })}>Clear</button> : null}
+            </div>
+            <div className="rv-plan-row hd"><span>#</span><span>Action</span><span>Hours</span><span>Expected</span><span>Per hour</span><span>Plan</span></div>
+            {!shownRows.length ? <p className="rv-wp-ks pad">No actions match these filters.</p> : null}
+            {shownRows.map(r => (
+              <div key={r.id} className={`rv-plan-item${sel === r.id ? " is-open" : ""}`}>
+                <div role="button" tabIndex={0} aria-expanded={sel === r.id} className={`rv-plan-row${r.inPlan ? " in" : ""}${sel === r.id ? " is-sel" : ""}`} onClick={() => setSel(cur => (cur === r.id ? null : r.id))} onKeyDown={ev => { if (ev.target === ev.currentTarget && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); setSel(cur => (cur === r.id ? null : r.id)); } }}>
+                  <span className="rv-mono">{sel === r.id ? "▾" : "▸"} {rows.indexOf(r) + 1}</span>
+                  <span>
+                    <b>{r.label}</b>
+                    {r.growth ? <i className={`rv-wp-growth${r.growthKind === "committed" ? "" : " sug"}`} title={`${r.growthKind === "committed" ? "Committed" : "Suggested"} on the Growth page: ${r.growth}`}>{r.growthKind === "committed" ? "Growth" : "Suggested"}</i> : null}
+                    <em>{r.p} · {r.detail}{r.overlap ? ` · ${r.overlap} of its clinics already in actions above` : ""}</em>
+                  </span>
+                  <span className="rv-mono rv-hrs" title={r.est !== undefined && r.est !== r.hrs ? `Estimate was ${r.est}h; you set ${r.hrs}h. Clear the box to go back.` : "Type your own hours for this action"} onClick={ev => ev.stopPropagation()}>
+                    <input type="number" min={0.5} max={40} step={0.5} value={r.hrs} className={r.est !== undefined && r.est !== r.hrs ? "set" : ""} aria-label={`Hours for ${r.label}`}
+                      onChange={ev => setHrs(r.id, ev.target.value === "" ? 0 : Number(ev.target.value))} onKeyDown={ev => ev.stopPropagation()} />h
+                  </span>
+                  <span className="rv-mono" title={Math.abs(r.mexp - r.exp) >= 1 ? `${K(r.exp)} on its own; ${K(r.mexp)} after the actions above it` : undefined}>{K(r.mexp)}</span>
+                  <span className="rv-mono g">{K(r.score)}</span>
+                  <span>
+                    <button type="button" role="switch" aria-checked={!!r.inPlan} aria-label={`${r.label}: ${r.inPlan ? "in plan" : "out of plan"}`} className={`rv-plan-sw${r.inPlan ? " on" : ""}`} onClick={ev => { ev.stopPropagation(); toggle(r.id, !!r.inPlan); }} title={r.inPlan ? "In this week's plan: click to take it out" : "Out of this week's plan: click to put it in"}>
+                      <i /><span>{r.inPlan ? "In plan" : "Out"}</span>
+                    </button>
+                  </span>
+                </div>
+                {sel === r.id ? expanded(r) : null}
+              </div>
+            ))}
+            <details className="rv-wp-how">
+              <summary>How expected revenue is calculated</summary>
+              <div className="rv-wp-how-b">
+                <p><b>Expected revenue = upside x likelihood.</b> Upside is the weekly dollars at stake if the action works; likelihood is the chance it does. Hours default to a time per clinic and you can overwrite them.</p>
+                <p><b>No double counting:</b> a clinic in several actions counts once, at its largest share. Each action's Expected is what it adds after the actions above it; hover it to see its own total. The plan fills from the top by that revenue per hour.</p>
+                <p><b>Likelihood</b> starts from your reorder rate after a touch this quarter{tr.own !== null ? ` (${Math.round(tr.own * 100)}% of ${tr.n} touched clinics)` : ""}, blended toward 50% so a small sample cannot swing it. It becomes {Math.round(tr.pr * 100)}% for you, then each action scales it, capped at 90%. A Growth opportunity uses the rate change set on the Growth page.</p>
+                <p><b>Pillar boost:</b> with "Favour pillars that are behind" on, per hour is multiplied by 1.5 for a behind pillar and 1.15 for watch. That changes the order, not the dollars.</p>
+                <ul className="rv-wp-basis">
+                  {rows.map(r => (
+                    <li key={r.id}><b>{r.label}:</b> {UPSIDE_BASIS[r.id] ?? (r.id.startsWith("growth:") ? "a week of the Growth opportunity's value for your clinics (clinics x value a year x 7/365); likelihood = the rate change set on the Growth page" : "")} · upside {K(r.up)} x {Math.round(r.pr * 100)}% = {K(r.exp)}</li>
+                  ))}
+                </ul>
+                <p>Prospect calls are not included: they need CRM lead data. These are planning estimates, not forecasts.</p>
+              </div>
+            </details>
+          </div>
+        </div>
+      ),
+    },
+  };
+
   return (
     <>
       <div className="rv-wp-eye">My week · 40 hours · this week's book<Info k="week" /></div>
       <h1 className="rv-wp-h1">
         {top && top.hrs ? `Start with ${top.p}: ${K(top.raw)} per hour, ${Math.round((top.hrs / Math.max(used, 1)) * 100)}% of your selling time.` : "Nothing to plan yet this week."}
       </h1>
-      <p className="rv-wp-lead">Every action from Call first, the Opportunity agenda and your scorecard is ranked by expected revenue per hour, then filled into your selling hours from the top. Click any row to pin it in or take it out.</p>
-      <div className="rv-wp-kpis">
-        <div className="rv-wp-k">
-          <div className="rv-wp-kl">Hours I can sell</div>
-          <div className="rv-wp-step">
-            <button type="button" onClick={() => onPlan({ ...plan, sellHours: Math.max(10, plan.sellHours - 1) })}>−</button>
-            <span>{plan.sellHours}</span>
-            <button type="button" onClick={() => onPlan({ ...plan, sellHours: Math.min(40, plan.sellHours + 1) })}>+</button>
-          </div>
-          <div className="rv-wp-ks">{overhead}h of the 40 go to admin, meetings and travel</div>
-        </div>
-        <div className="rv-wp-k">
-          <div className="rv-wp-kl">Hours planned</div>
-          <div className="rv-wp-kv">{used}<small> / {plan.sellHours}h</small></div>
-          <div className="rv-wp-ks">{free > 0 ? `${free}h still free` : "Fully booked"}</div>
-        </div>
-        <div className="rv-wp-k">
-          <div className="rv-wp-kl">Expected revenue</div>
-          <div className="rv-wp-kv g">{K(expTotal)}</div>
-          <div className="rv-wp-ks">{K(expTotal / Math.max(used, 1))} per hour planned</div>
-        </div>
-        <button type="button" className={`rv-wp-k rv-wp-tog${plan.weighted ? " on" : ""}`} onClick={() => onPlan({ ...plan, weighted: !plan.weighted })}>
-          <div className="rv-wp-kl">Favour pillars that are behind <b>{plan.weighted ? "ON" : "OFF"}</b></div>
-          <div className="rv-wp-ks2">Behind pillars score x1.5, watch x1.15. Turn off to rank on revenue per hour alone.</div>
-        </button>
-      </div>
-      {gp && gp.plan > 0 ? (() => {
-        const gap = Math.max(0, gp.plan - gp.heading);
-        const exNew = Math.max(0, (gp.newPlan ?? 0) - (gp.newHeading ?? 0)), exOld = Math.max(0, (gp.existingPlan ?? 0) - (gp.existingHeading ?? 0));
-        const cover = gap ? Math.min(1, expTotal / gap) : 1;
+      {layout.custom ? <p className="rv-wp-lead"><a className="rv-plan-cl" role="button" onClick={layout.reset}>Reset layout</a></p> : null}
+      {layout.lay.order.map((id, i) => {
+        const sec = sections[id];
+        const folded = !!layout.lay.folded[id];
         return (
-          <div className="rv-wp-card rv-wp-gap">
-            <div className="rv-wp-ch"><h2>Gap to goal this week<Info k="gap" /></h2></div>
-            <div className="rv-wp-gapnums">
-              <div><span>Heading</span><b>{K(gp.heading)}</b></div>
-              <div><span>Goal</span><b>{K(gp.plan)}</b></div>
-              <div><span>{gap ? "Shortfall" : "Ahead by"}</span><b className={gap ? "bad" : "good"}>{K(gap || gp.heading - gp.plan)}</b></div>
-              <div><span>Plan expects</span><b className="g">{K(expTotal)}</b></div>
-            </div>
-            {gap ? (
-              <>
-                <div className="rv-wp-pb big"><i style={{ width: `${cover * 100}%`, background: cover >= 1 ? "#16a34a" : "#3b82f6" }} /></div>
-                <p className="rv-wp-ks">
-                  {cover >= 1 ? "The plan more than covers the shortfall." : `The plan covers ${Math.round(cover * 100)}% of the shortfall.`}
-                  {gp.existingPlan != null && gp.newPlan != null ? ` Existing clinics ${gp.existingHeading >= gp.existingPlan ? `${K(gp.existingHeading - gp.existingPlan)} ahead` : `${K(exOld)} short`}, new business ${(gp.newHeading ?? 0) >= gp.newPlan ? `${K((gp.newHeading ?? 0) - gp.newPlan)} ahead` : `${K(exNew)} short`}.` : ""}
-                  {cover < 1 ? " Add hours or pin more actions in to close it." : ""}
-                </p>
-              </>
-            ) : <p className="rv-wp-ks">Pace is at or above the weekly goal; the plan is about protecting it.</p>}
-          </div>
-        );
-      })() : null}
-      <div className="rv-wp-card">
-        <div className="rv-wp-ch"><h2>Your 40 hours<Info k="hours" /></h2>
-          <div className="rv-hours-key">
-            <span><i style={{ background: "#e5e7eb" }} />Admin and meetings</span>
-            {(Object.keys(PILLAR_COLOR) as PKey[]).map(p => <span key={p}><i style={{ background: PILLAR_COLOR[p] }} />{p}</span>)}
-          </div>
-        </div>
-        <div className="rv-hours">
-          {overhead > 0 ? <i style={{ flex: overhead, background: "#e5e7eb", color: "#6b7280" }}>{overhead >= 5 ? "Admin" : ""}</i> : null}
-          {(Object.keys(PILLAR_COLOR) as PKey[]).flatMap(p => inPlan.filter(r => r.p === p).map(r => (
-            <i key={r.id} style={{ flex: r.hrs, background: PILLAR_COLOR[p], color: p === "New Business" ? "#0f172a" : "#fff" }} title={`${r.label} · ${r.hrs}h`}>{r.hrs >= 2 ? `${r.hrs}h` : ""}</i>
-          )))}
-          {free > 0 ? <i style={{ flex: free, background: "#f3f4f6", color: "#6b7280" }}>{free >= 3 ? "free" : ""}</i> : null}
-        </div>
-      </div>
-      <div className="rv-plan-grid">
-        <div className="rv-wp-card p0">
-          <div className="rv-wp-ch pad"><div><h2>Which pillar first<Info k="pillar" /></h2><p className="rv-wp-ks">Ranked by weighted revenue per hour of what is in your plan.</p></div></div>
-          {pillars.map((p, i) => (
-            <button type="button" key={p.p} className={`rv-wp-pil${i === 0 ? " top" : ""}${pillarSel === p.p ? " sel" : ""}`} onClick={() => setPillarSel(cur => (cur === p.p ? null : (p.p as PKey)))} title={pillarSel === p.p ? "Show every action again" : `Show only ${p.p} actions`}>
-              <div className="rv-wp-pr">
-                <span><em>{i + 1}</em> <b>{p.p}</b> <i className={st[p.p] === "behind" ? "bad" : st[p.p] === "watch" ? "watch" : "good"} /></span>
-                <span className="g">{K(p.raw)}/h</span>
-              </div>
-              <div className="rv-wp-pr s"><span>{statusLabel(p.p)}</span><span>{p.hrs}h · {K(p.ex)}</span></div>
-              <div className="rv-wp-pb"><i style={{ width: `${pillars[0].raw ? (p.raw / pillars[0].raw) * 100 : 0}%`, background: PILLAR_COLOR[p.p as PKey] }} /></div>
-            </button>
-          ))}
-        </div>
-        <div className="rv-wp-card p0">
-          <div className="rv-wp-ch pad"><div><h2>Action queue<Info k="queue" /></h2><p className="rv-wp-ks">Expected revenue = upside x likelihood. {tr.own !== null ? `Likelihood starts from your own reorder rate after a touch: ${Math.round(tr.own * 100)}% of ${tr.n} clinics touched this quarter, blended toward 50% while the sample is small, then adjusted per action.` : "No touches logged this quarter, so likelihood starts at 50%."} Win-backs count half their baseline.</p></div></div>
-          {pillarSel ? (
-            <div className="rv-wp-filter">Showing {pillarSel} actions only ({shownRows.length}) <button type="button" onClick={() => setPillarSel(null)}>Show all</button></div>
-          ) : null}
-          <div className="rv-plan-row hd"><span>#</span><span>Action</span><span>Hours</span><span>Expected</span><span>Per hour</span><span>Status</span></div>
-          {!shownRows.length ? <p className="rv-wp-ks pad">No actions in {pillarSel} this week.</p> : null}
-          {shownRows.map((r, i) => (
-            <div role="button" tabIndex={0} key={r.id} className={`rv-plan-row${r.inPlan ? " in" : ""}`} onClick={() => toggle(r.id, !!r.inPlan)} onKeyDown={ev => { if (ev.target === ev.currentTarget && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); toggle(r.id, !!r.inPlan); } }}>
-              <span className="rv-mono">{i + 1}</span>
-              <span><b>{r.label}</b><em>{r.p} · <a className="rv-plan-cl" role="button" title="Show clinic list" onClick={ev => { ev.stopPropagation(); openIds(r.ids, `${r.label} · this week`); }}>{r.detail} ↓</a></em></span>
-              <span className="rv-mono rv-hrs" title={r.est !== undefined && r.est !== r.hrs ? `Estimate was ${r.est}h; you set ${r.hrs}h. Clear the box to go back.` : "Type your own hours for this action"} onClick={ev => ev.stopPropagation()}>
-                <input type="number" min={0.5} max={40} step={0.5} value={r.hrs} className={r.est !== undefined && r.est !== r.hrs ? "set" : ""} aria-label={`Hours for ${r.label}`}
-                  onChange={ev => setHrs(r.id, ev.target.value === "" ? 0 : Number(ev.target.value))} onKeyDown={ev => ev.stopPropagation()} />h
+          <section key={id} className={`rv-wp-card rv-wp-sec${folded ? " is-folded" : ""}`}>
+            <div className="rv-wp-sech">
+              <h2>{sec.title}{sec.info ? <Info k={sec.info} /> : null}</h2>
+              <span className="rv-wp-tools">
+                <button type="button" onClick={() => layout.move(id, -1)} disabled={i === 0} title="Move up" aria-label={`Move ${sec.title} up`}>▲</button>
+                <button type="button" onClick={() => layout.move(id, 1)} disabled={i === layout.lay.order.length - 1} title="Move down" aria-label={`Move ${sec.title} down`}>▼</button>
+                <button type="button" onClick={() => layout.fold(id)} aria-expanded={!folded} title={folded ? "Show" : "Fold"}>{folded ? "Show ▾" : "Fold ▴"}</button>
               </span>
-              <span className="rv-mono">{K(r.exp)}</span>
-              <span className="rv-mono g">{K(r.score)}</span>
-              <span className="rv-mono st">{r.inPlan ? "In plan" : "Out"}{plan.pins[r.id] ? " 📌" : ""}</span>
             </div>
-          ))}
-          <details className="rv-wp-how">
-            <summary>How expected revenue is calculated</summary>
-            <div className="rv-wp-how-b">
-              <p><b>Expected revenue = upside x likelihood.</b> Per hour = expected / hours. Upside is the weekly dollars at stake if the action works; likelihood is the chance it does. Hours default to a time per clinic and you can overwrite them in the queue.</p>
-              <p><b>Likelihood</b> starts from your reorder rate after a touch this quarter{tr.own !== null ? ` (${Math.round(tr.own * 100)}% of ${tr.n} touched clinics)` : ""}, blended toward 50% (as if 20 clinics at 50% were added) so a small sample cannot swing it. It becomes {Math.round(tr.pr * 100)}% for you, then each action scales it: win-backs and idle clinics lower, calls and restarts higher, capped at 90%.</p>
-              <p><b>Pillar boost:</b> when "Favour pillars that are behind" is on, per hour is multiplied by 1.5 for a behind pillar and 1.15 for watch. That changes the order, not the expected dollars.</p>
-              <table>
-                <thead><tr><th>Action</th><th>What the upside is</th><th>Upside</th><th>Likelihood</th><th>Expected</th></tr></thead>
-                <tbody>
-                  {rows.map(r => (
-                    <tr key={r.id}><td>{r.label}</td><td>{UPSIDE_BASIS[r.id] ?? ""}</td><td>{K(r.up)}</td><td>{Math.round(r.pr * 100)}%</td><td>{K(r.exp)}</td></tr>
-                  ))}
-                </tbody>
-              </table>
-              <p>Prospect calls are not included: they need CRM lead data. These are planning estimates, not forecasts.</p>
-            </div>
-          </details>
-          <p className="rv-wp-ks pad">Click a row to pin it in or out; type in the Hours box to set your own time for an action; click the clinic count to see the clinic list. Prospect calls are not ranked yet: they need CRM lead data.</p>
-        </div>
-      </div>
-      {focus ? <FocusTable label={focus.label} rows={rowsQ?.ready ? rowsQ.rows : null} onClose={() => setFocus(null)} periodId={periodId} sales={sales} /> : null}
+            {folded ? null : sec.body}
+          </section>
+        );
+      })}
+      {selRow?.ids?.length ? (
+        <FocusTable label={`${selRow.label} · ${selRow.ids.length} clinics`} rows={clinicsQ?.ready ? clinicsQ.rows : null} onClose={() => setSel(null)} periodId={periodId} sales={sales} />
+      ) : null}
     </>
   );
 }
@@ -4402,7 +4844,7 @@ const TAB_GUIDE: Partial<Record<Tab, { title: string; lead: string; items: Guide
       { t: "Hours I can sell", d: "Set your selling hours; the rest of the 40 go to admin, meetings and travel. Actions fill your hours from the top of the queue." },
       { t: "Gap to goal this week", d: "Where the week is heading against goal, and how much of any shortfall the planned actions are expected to cover (existing clinics and new business shown separately)." },
       { t: "Which pillar first", d: "Pillars ranked by expected revenue per hour of what is in your plan. Click one to show only its actions in the queue." },
-      { t: "Action queue", d: "Every action ranked by expected dollars per hour. Click a row to pin it in or out, type in the Hours box to use your own time, click the clinic count for the list." },
+      { t: "Action queue", d: "Every action ranked by expected dollars per hour, each clinic counted once. Click an action to see how it moves your dials and scorecard (its clinics list below the plan); the In plan / Out switch changes the plan; type in the Hours box to use your own time." },
       { t: "How expected revenue is calculated", d: "Expected = upside x likelihood. Upside is the weekly dollars at stake for that action (its basis is listed under the queue). Likelihood starts from your own reorder rate after a touch this quarter, blended toward 50% while the sample is small, then adjusted per action and capped at 90%. Win-backs count half their baseline. Open \"How expected revenue is calculated\" under the queue for each action's figures." },
       { t: "Favour pillars that are behind", d: "Boosts pillars the scorecard shows as behind (x1.5) or watch (x1.15). Turn it off to rank on revenue per hour alone." },
     ],
@@ -4507,7 +4949,7 @@ const INFO: Record<string, string> = {
   gap: "Where this week is heading against its goal (existing clinics plus the new-business goal), and how much of any shortfall the actions in your plan are expected to cover.",
   hours: "How your 40 hours split across admin, each pillar and free time.",
   pillar: "Which pillar returns the most per hour in your plan. Click a pillar to show only its actions in the queue. Behind pillars get a boost when the toggle is on.",
-  queue: "All actions ranked by expected $/hour (upside x likelihood / hours). Click a row to pin in/out, edit the Hours box to use your own time, click the clinic count for the list. Open 'How expected revenue is calculated' under the queue for each action's figures.",
+  queue: "All actions ranked by expected $/hour (upside x likelihood / hours), each clinic counted once. Click an action to open its impact (its clinics list below the plan); the In plan / Out switch changes the plan; edit the Hours box to use your own time. Open 'How expected revenue is calculated' under the queue for each action's figures.",
   great: "What's going right in this window. Beating goal, Comebacks and Bundle gainers look at existing clinics only, each against its own goal (new and returning clinics have none: they sit under the new-business goal). New-logo wins counts this year's new clinics plus returning ones (no baseline, ordering again) that ordered in the window. The touch line is the share of clinics you touched in the last N days that reordered since; N follows the Touch effort 'Order within' choice (14 on any time). Click a number for the clinics.",
   headline: "Booked vs goal for this window and the $/day needed for the days left.",
 };
@@ -4606,14 +5048,33 @@ export function usePG(sales?: string, periodId?: string) {
   const run = useRcaAction(api.productGrowth.productGrowth);
   const eligQ = useQuery(api.productGrowth.eligible, sales ? { password: pw(), sales } : "skip");
   const [data, setData] = useState<{ clinics: PGClinic[] } | null>(null);
+  // The product mix is a live Cube read on the engine's first call per tab: it can be slow, and it can fail (engine
+  // restarting, Cube unreachable). Retry twice, then say so instead of "loading…" forever (2026-11-16).
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => { setAttempt(0); setFailed(false); }, [sales, periodId]);
   useEffect(() => {
     if (!sales || !periodId) return;
     let live = true;
-    setData(null);
-    run({ password: pw(), sales, periodId }).then(r => live && r.ready && setData(r)).catch(() => undefined);
-    return () => { live = false; };
-  }, [sales, periodId, run]);
-  return { data, elig: (eligQ ?? []) as Array<{ clinic: string; family: string }> };
+    if (attempt === 0) setData(null);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    run({ password: pw(), sales, periodId })
+      .then(r => { if (live && r.ready) setData(r); })
+      .catch(() => {
+        if (!live) return;
+        if (attempt < 2) timer = setTimeout(() => live && setAttempt(a => a + 1), 4000 * (attempt + 1));
+        else setFailed(true);
+      });
+    return () => { live = false; if (timer) clearTimeout(timer); };
+  }, [sales, periodId, run, attempt]);
+  return { data, failed: failed && !data, elig: (eligQ ?? []) as Array<{ clinic: string; family: string }> };
+}
+const PG_LOADING = "loading product mix…";
+const PG_FAILED = "couldn't load product mix (data service busy or offline) · switch the window or reload to retry";
+/** After the retries fail, the product-mix cells say so instead of "loading…" forever. */
+function pgFailedRows<R extends { cells: Array<{ sub: string }> }>(rows: R[], pgd: { failed: boolean }): R[] {
+  if (!pgd.failed) return rows;
+  return rows.map(r => ({ ...r, cells: r.cells.map(c => (c.sub === PG_LOADING ? { ...c, sub: PG_FAILED } : c)) }));
 }
 const NON_ZOOMER = "Non Zoomer";
 export function pgStats(b: Book, clinics: PGClinic[], elig: Array<{ clinic: string; family: string }>, family: string): PGStats {
@@ -4721,14 +5182,18 @@ function WhitespacePlanner({ sales, clinics, elig, family, famList, setFamily }:
  * → Expansion × Cross-sell candidates = the clinics whose FZ results point to other Zoomers → clinic list with
  * Zoomer filter buttons; expanding a clinic shows its FZ cross-sell breakdown above the usual clinic card.
  * Counting unit for sales: an "FZ result" = a patient's latest FZ in the window, one area. Never patients or names. */
-type FzClinicRow = FzClinic & { name: string; state: string; sales: string };
+/** isTop20 = on the company's last-12-months Top 20% list as of the window's end (the Cube's YTD flag on an older engine). */
+type FzClinicRow = FzClinic & {
+  name: string; state: string; sales: string;
+  cohort?: string; prevCohort?: string; move?: "up" | "down" | "neutral" | null; t12Revenue?: number; tierRank?: number;
+};
 type FzReady = {
   ready: true;
   window: { start: string; end: string };
   allOnFile: boolean;
   scoresThrough: string;
   rates: Record<string, number>;
-  totals: FzTotals;
+  totals: FzTotals & { topChurned?: number; topNew?: number };
   company: { flagged: number; followed: number };
   products: FzProduct[];
   clinics: FzClinicRow[];
@@ -4776,8 +5241,14 @@ function fzContrib(fz: FzReady): Contribution {
     note: "Clinics whose Foundation Zoomer results in this window point to a Zoomer the provider hasn't ordered. Clinic level only.",
   };
 }
+/** A top 20% clinic that is not simply active (churned, new, reactivated) says so: a churned big clinic is a win-back call. */
+const topWord = (c: FzClinicRow) =>
+  !c.isTop20 ? "" : c.cohort && c.cohort !== "retained_top20" ? ` · top 20% clinic, ${(COHORT[c.cohort] ?? c.cohort).toLowerCase()}` : " · top 20% clinic";
 const fzRowLine = (c?: FzClinicRow) =>
-  c ? `${c.products.filter(p => p.open).map(p => `${p.product} ${p.open}`).join(" · ")} · ${KR(c.low, c.high)} at stake${c.isTop20 ? " · top 20% clinic" : ""}` : "";
+  c ? `${c.products.filter(p => p.open).map(p => `${p.product} ${p.open}`).join(" · ")} · ${KR(c.low, c.high)} at stake${topWord(c)}` : "";
+
+/** Labels per window are on this engine when the rows carry a cohort (older engines send the Cube's YTD flag only). */
+const fzByList = (fz: FzReady) => fz.clinics.some(c => c.cohort !== undefined);
 
 function FzStatus({ fz }: { fz: FzResp }) {
   if (fz === undefined) return <p className="rv-dim rv-small">Loading FZ scores…</p>;
@@ -4787,20 +5258,23 @@ function FzStatus({ fz }: { fz: FzResp }) {
     <div className="rv-fz-note">
       <p className="rv-dim rv-small">
         <b>Window:</b> FZ results that came back {fmtD(fz.window.start)} – {fmtD(fz.window.end)}
-        {fz.allOnFile ? " (every result on file)" : ""}. Latest result on file: {fmtD(fz.scoresThrough)}. <b>Top 20%</b> = the
-        company's top 20% of clinics by {year} revenue to date.
+        {fz.allOnFile ? " (every result on file)" : ""}. Latest result on file: {fmtD(fz.scoresThrough)}. <b>Top 20%</b> ={" "}
+        {fzByList(fz)
+          ? "the company's Top 20% list as of the window's end (top 20% of clinics by revenue in the last 12 months, set each month), the same list as the Cohort column. A top clinic that has churned or is new stays in the list with its label: filter by Cohort to see them."
+          : `the company's top 20% of clinics by ${year} revenue to date.`}
       </p>
     </div>
   );
 }
 
 /** KPI strip for a set of FZ numbers (the whole book, or one Zoomer's clinics). */
-function FzKpis({ t, company, tour }: { tour?: string; t: Pick<FzTotals, "clinics" | "topClinics" | "flagged" | "followed" | "open" | "low" | "high" | "likely">; company?: { flagged: number; followed: number } }) {
+function FzKpis({ t, company, tour }: { tour?: string; t: Pick<FzTotals, "clinics" | "topClinics" | "flagged" | "followed" | "open" | "low" | "high" | "likely"> & { topChurned?: number; topNew?: number }; company?: { flagged: number; followed: number } }) {
   const r = fzRate(t.followed, t.flagged);
   const cr = company ? fzRate(company.followed, company.flagged) : null;
+  const topOf = [t.topChurned ? `${t.topChurned} churned` : "", t.topNew ? `${t.topNew} new` : ""].filter(Boolean).join(", ");
   return (
     <div className="rv-fz-kpis" data-tour={tour}>
-      <div><b>{t.clinics}</b><span>clinics to call{t.topClinics ? ` · ${t.topClinics} in the top 20%` : ""}</span></div>
+      <div><b>{t.clinics}</b><span>clinics to call{t.topClinics ? ` · ${t.topClinics} in the top 20%${topOf ? ` (${topOf})` : ""}` : ""}</span></div>
       <div><b>{t.flagged}</b><span>FZ results pointing to a Zoomer</span></div>
       <div><b>{t.followed} <small>({P(r)})</small></b><span>led to a Zoomer order{cr !== null ? ` · company ${P(cr)}` : ""}</span></div>
       <div><b>{t.open}</b><span>still open: no Zoomer ordered</span></div>
@@ -4873,18 +5347,22 @@ function FzClinicList({ fz, rows, area0, onClose, periodId, sales }: { fz: FzRea
   const t = useMemo(() => {
     const lines = shown.flatMap(c => c.products.filter(p => !area || p.area === area));
     const s = (k: "flagged" | "followed" | "open" | "low" | "high" | "likely") => lines.reduce((x, p) => x + p[k], 0);
+    const tops = shown.filter(c => c.isTop20);
     return {
-      clinics: shown.length, topClinics: shown.filter(c => c.isTop20).length,
+      clinics: shown.length, topClinics: tops.length,
+      topChurned: tops.filter(c => c.cohort === "churned").length, topNew: tops.filter(c => c.cohort === "new").length,
       flagged: s("flagged"), followed: s("followed"), open: s("open"), low: s("low"), high: s("high"), likely: s("likely"),
     };
   }, [shown, area]);
-  // Every FZ clinic gets a row, even one with no orders in this window (its order columns then read zero).
+  // Every FZ clinic gets a row, even one with no orders in this window (its order columns then read zero; its label
+  // comes from the FZ rows, which carry it for the same window).
   const tableRows: FocusRows = useMemo(() => {
     if (!rows) return null;
     const have = new Map(rows.map(r => [r.clinic, r]));
     return shown.map((c, i) => ({
       ...(have.get(c.clinic) ?? {
-        clinic: c.clinic, name: c.name, state: c.state, cohort: "—", actual: 0, expected: 0, delta: 0, orders: 0, expectedOrders: 0,
+        clinic: c.clinic, name: c.name, state: c.state, cohort: c.cohort ?? "—", prevCohort: c.prevCohort, move: c.move,
+        actual: 0, expected: 0, delta: 0, orders: 0, expectedOrders: 0,
         orderDelta: 0, aov: 0, baseAov: 0, aovDelta: 0, bundleShare: 0, baseBundleShare: 0, bundleDelta: 0,
       }),
       rank: i + 1,
@@ -4924,7 +5402,7 @@ function FzClinicList({ fz, rows, area0, onClose, periodId, sales }: { fz: FzRea
                 {p.product} · {p.clinics}
               </button>
             ))}
-            <button type="button" data-tour="fz-top20" className={top ? "on" : ""} onClick={() => setTop(x => !x)} title="Company top 20% of clinics by this year's revenue">Top 20% only</button>
+            <button type="button" data-tour="fz-top20" className={top ? "on" : ""} onClick={() => setTop(x => !x)} title={fzByList(fz) ? "On the company's Top 20% list (last 12 months' revenue) as of this window's end, whatever the clinic's label" : "Company top 20% of clinics by this year's revenue"}>Top 20% only</button>
           </div>
           <FzKpis t={t} tour="fz-kpis" />
           <p className="rv-fz-say" data-tour="fz-list-say">{fzSalesNote(t, "this list", prodName)}</p>
@@ -5123,7 +5601,7 @@ export type ExecScorecard = {
   /** Share of ordering clinics that ordered 2+ times. */
   repeat: { rate: number | null; n: number; of: number } | null;
   /** Product families for the window, with launch info for new releases. */
-  families: Array<{ family: string; orders: number; expectedOrders: number; baselineOrders: number; isNew: boolean; daysLive?: number }>;
+  families: Array<{ family: string; orders: number; expectedOrders: number; baselineOrders: number; isNew: boolean; daysLive?: number; relaunch?: boolean; start?: string }>;
   /** Days of the book and the overall AOV against the goal's and the baseline's, whichever family the dials follow. */
   days: number;
   aov: { cur: number | null; goal: number; base: number | null };
@@ -5164,7 +5642,7 @@ export function useExecScorecard(sales: string, periodId: string | undefined, fa
     const launchOf = new Map((launchQ?.launches ?? []).map(l => [l.family, l]));
     const selFam: Fam | undefined = (fams?.all ?? []).find((f: Fam) => f.family === family);
     const famLaunch = scoped && launchOf.get(family)?.isNew ? launchOf.get(family) : undefined;
-    const rows: Array<{ pillar: string; cells: ExecCell[] }> = scoreRows(b, fams, pg, scoped ? { family, clinics: pgd.data?.clinics ?? null, launch: famLaunch as Launch | undefined } : undefined, "all", fz);
+    const rows: Array<{ pillar: string; cells: ExecCell[] }> = pgFailedRows(scoreRows(b, fams, pg, scoped ? { family, clinics: pgd.data?.clinics ?? null, launch: famLaunch as Launch | undefined } : undefined, "all", fz), pgd);
     const k = b.kpi;
     const scale = pace?.ratio ?? (pace && pace.elapsedDays ? (pace.elapsedDays + pace.remainingDays) / pace.elapsedDays : 1);
     const newRev = k.newRevenue + (k.reactivatedRevenue ?? 0);
@@ -5235,7 +5713,7 @@ export function useExecScorecard(sales: string, periodId: string | undefined, fa
     const viewRows = rows.map(r => ({ ...r, cells: r.cells.map(viewCell) }));
     const families = ((fams?.all ?? []) as Fam[])
       .filter(f => f.family !== "Unmapped" && f.family !== NON_ZOOMER)
-      .map(f => ({ family: f.family, orders: f.orders, expectedOrders: f.expectedOrders, baselineOrders: f.baselineOrders ?? 0, isNew: launchOf.get(f.family)?.isNew === true, daysLive: launchOf.get(f.family)?.daysLive }));
+      .map(f => ({ family: f.family, orders: f.orders, expectedOrders: f.expectedOrders, baselineOrders: f.baselineOrders ?? 0, isNew: launchOf.get(f.family)?.isNew === true, daysLive: launchOf.get(f.family)?.daysLive, relaunch: launchOf.get(f.family)?.relaunch === true, start: launchOf.get(f.family)?.firstOrder }));
     return {
       ready: true as const,
       rows: viewRows,
@@ -5251,7 +5729,7 @@ export function useExecScorecard(sales: string, periodId: string | undefined, fa
       repeat: { rate: k.repeatRate ?? null, n: k.repeatCount ?? 0, of: k.activeCount ?? 0 },
       families,
     };
-  }, [b, fams, pace, pg, pgd.data, launchQ, family, scoped, mode, elapsed]);
+  }, [b, fams, pace, pg, pgd.data, pgd.failed, launchQ, family, scoped, mode, elapsed]);
   // Same rule as the rep scorecard's openCell: up / down split where one exists, otherwise the plain list.
   const pick = (label: string): ExecSel | null => {
     // Foundation Zoomer selected: the Cross-sell cell opens the FZ clinic list, over the Overview's scope (the whole company or one team lead's team).

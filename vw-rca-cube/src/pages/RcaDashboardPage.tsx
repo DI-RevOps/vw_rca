@@ -1,4 +1,5 @@
 import { Logo } from "@/components/Logo";
+import { DEFAULT_ANNUAL_TARGET } from "../../analytics/targets";
 import { useMutation, useQuery } from "convex/react";
 import { useRcaQuery, useRcaAction } from "@/lib/rca";
 import { GeoMap, GeoRsmTable, type GeoRow } from "./GeoMap";
@@ -1074,6 +1075,7 @@ const COHORT_LABEL: Record<string, string> = {
   new: "New clinics (active)",
   retained_top20: "Active — top 20%",
   retained_rest: "Active — remaining 80%",
+  lapsing: "Active — lapsing",
   reactivated: "Reactivated clinics",
 };
 
@@ -1097,14 +1099,16 @@ function groupActive(rows: Row[]): Row[] {
   const top = rows.find(r => r.key === "retained_top20");
   const rest = rows.find(r => r.key === "retained_rest");
   const fresh = rows.find(r => r.key === "new");
+  const lapsing = rows.find(r => r.key === "lapsing");
   if (!top || !rest) return rows;
   const clinicsSub = (r: Row, fallback: string) => (r.clinics !== undefined ? `${r.clinics.toLocaleString("en-US")} clinics` : fallback);
   // Active has three tiers (2026-10-18): New (this year's clinics still ordering), the largest 20%, everyone else.
-  const parts = [fresh, top, rest].filter(Boolean) as Row[];
+  const parts = [fresh, top, rest, lapsing].filter(Boolean) as Row[];
   const tiers: Row[] = [
     ...(fresh ? [{ ...fresh, label: "New", sub: clinicsSub(fresh, fresh.sub ?? "") }] : []),
     { ...top, label: "Largest 20%", sub: clinicsSub(top, top.sub ?? "") },
     { ...rest, label: "Everyone else", sub: clinicsSub(rest, rest.sub ?? "") },
+    ...(lapsing ? [{ ...lapsing, label: "Lapsing", sub: clinicsSub(lapsing, "late against their own order rhythm") }] : []),
   ];
   const n = parts.reduce((t, r) => t + (r.clinics ?? 0), 0);
   const allReal = parts.every(r => r.real !== undefined);
@@ -1780,7 +1784,7 @@ export function RcaDashboardPage() {
                         targetDraft ??
                         String(
                           (cfg as { annualTarget?: number }).annualTarget ??
-                            130000000,
+                            DEFAULT_ANNUAL_TARGET,
                         )
                       }
                       onChange={e => {
@@ -1799,7 +1803,7 @@ export function RcaDashboardPage() {
                         newGoalDraft ??
                         String(
                           (cfg as { newBusinessGoal?: number }).newBusinessGoal ??
-                            Math.round((cfg as { newGoalDefault?: number | null }).newGoalDefault ?? 0.05 * ((cfg as { annualTarget?: number }).annualTarget ?? 130000000)),
+                            Math.round((cfg as { newGoalDefault?: number | null }).newGoalDefault ?? 0.05 * ((cfg as { annualTarget?: number }).annualTarget ?? DEFAULT_ANNUAL_TARGET)),
                         )
                       }
                       onChange={e => {
@@ -1828,7 +1832,7 @@ export function RcaDashboardPage() {
                     className="rca-btn"
                     disabled={targetDraft === null && newGoalDraft === null && bundleDraft === null}
                     onClick={async () => {
-                      const n = Number(targetDraft ?? (cfg as { annualTarget?: number }).annualTarget ?? 130000000);
+                      const n = Number(targetDraft ?? (cfg as { annualTarget?: number }).annualTarget ?? DEFAULT_ANNUAL_TARGET);
                       if (!Number.isFinite(n) || n <= 0) return;
                       const g = newGoalDraft === null ? undefined : Number(newGoalDraft);
                       if (g !== undefined && (!Number.isFinite(g) || g < 0 || g > n)) return;
@@ -1880,7 +1884,7 @@ export function RcaDashboardPage() {
                 ) : null}
                 {(() => {
                   const base = (cfg as { yearBaseline?: number | null }).yearBaseline;
-                  const t = Number(targetDraft ?? (cfg as { annualTarget?: number }).annualTarget ?? 130000000);
+                  const t = Number(targetDraft ?? (cfg as { annualTarget?: number }).annualTarget ?? DEFAULT_ANNUAL_TARGET);
                   const ng = Number(newGoalDraft ?? (cfg as { newBusinessGoal?: number }).newBusinessGoal ?? (cfg as { newGoalDefault?: number | null }).newGoalDefault ?? 0.05 * t);
                   if (base && t - ng < base)
                     return (
@@ -2137,6 +2141,10 @@ export function RcaDashboardPage() {
             periods={periods as never}
             windowLabel={`${fmtDate(cfg.currentStart)} – ${fmtDate(cfg.currentEnd)}`}
             teamLead={teamLead || undefined}
+            missingSettings={[
+              ...((cfg as { annualTarget?: number }).annualTarget === undefined ? ["annual target"] : []),
+              ...((cfg as { bundlePenPoints?: number | null }).bundlePenPoints == null ? ["bundle penetration goal"] : []),
+            ]}
             onOpenFeed={() => setView("feed")}
             onOpenTree={id => { setSelected(id); setView("dashboard"); }}
           />
@@ -3768,6 +3776,7 @@ const COHORT_SHORT: Record<string, string> = {
   new: "New",
   retained_top20: "Top 20%",
   retained_rest: "Mid-tail",
+  lapsing: "Lapsing",
   reactivated: "Reactivated",
 };
 

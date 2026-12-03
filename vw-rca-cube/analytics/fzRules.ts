@@ -29,6 +29,31 @@ export const AREAS: AreaConfig[] = [
   { area: "Cardio", testId: 10239, testCode: "CARDIO_HEALTH_FZ", product: "Cardio Zoomer", altProduct: null, priceLow: 600, priceHigh: 600 },
 ];
 
+/**
+ * Every LIS test the `fz_scores` cube reads (testId -> area, score generation). Generation 1 = the *_FZ tests; generation 2 =
+ * the *_SCORE tests the lab started on 2026-09-25. History and trend are kept within one generation (the scales are not
+ * confirmed comparable); a sample carrying both keeps generation 2. Match by testId, never by name (names changed between
+ * generations). Keep this list identical to `cfg` in fz_scores.yml.
+ */
+export type ScoreTest = { testId: number; testCode: string; area: string; generation: 1 | 2; promotable: boolean };
+export const SCORE_TESTS: ScoreTest[] = [
+  { testId: 10244, testCode: "GUT_HEALTH_FZ", area: "Gut", generation: 1, promotable: true },
+  { testId: 10243, testCode: "NEURAL_HEALTH_FZ", area: "Neural", generation: 1, promotable: true },
+  { testId: 10249, testCode: "HORMONE_HEALTH_SCORE_FZ", area: "Hormone", generation: 1, promotable: true },
+  { testId: 10229, testCode: "NUTRITION_HEALTH_FZ", area: "Nutrition", generation: 1, promotable: true },
+  { testId: 10245, testCode: "IMMUNE_HEALTH_FZ", area: "Immune", generation: 1, promotable: true },
+  { testId: 10239, testCode: "CARDIO_HEALTH_FZ", area: "Cardio", generation: 1, promotable: true },
+  { testId: 10333, testCode: "GUT_SCORE", area: "Gut", generation: 2, promotable: true },
+  { testId: 10315, testCode: "NEURAL_SCORE", area: "Neural", generation: 2, promotable: true },
+  { testId: 10318, testCode: "HORMONE_SCORE", area: "Hormone", generation: 2, promotable: true },
+  { testId: 10322, testCode: "CARDIO_SCORE", area: "Cardio", generation: 2, promotable: true },
+  // Scores only: no product to promote yet, so never a target and not counted in co_low_areas / areas_on_sample.
+  { testId: 10307, testCode: "INFLAMMATION_SCORE", area: "Inflammation", generation: 2, promotable: false },
+  { testId: 10311, testCode: "METABOLIC_SCORE", area: "Metabolic", generation: 2, promotable: false },
+  { testId: 10326, testCode: "CELLULAR_SCORE", area: "Cellular", generation: 2, promotable: false },
+  { testId: 10329, testCode: "RECOVERY_AND_RESILIENCE_SCORE", area: "Recovery and Resilience", generation: 2, promotable: false },
+];
+
 // ---- Bands --------------------------------------------------------------------------------------------------
 // Scores are decimals, so the cut-offs are "≤ 65" and "≤ 87" (a 65.4 is Moderate; there is no 65–66 gap).
 export const NEEDS_SUPPORT_MAX = 65;

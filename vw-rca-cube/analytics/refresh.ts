@@ -1,6 +1,7 @@
 "use node";
 
 import { v } from "convex/values";
+import { DEFAULT_ANNUAL_TARGET } from "./targets";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalAction } from "./_generated/server";
@@ -11,12 +12,13 @@ import {
   baselinePlan,
   baselineWindow,
   bucketing,
+  completeThrough,
   computeP75Factors,
-  dayCountsOf,
   diffDays,
   dow,
   eachDay,
   FIXED_DATE_HOLIDAYS,
+  monthEnd,
   monthsBackStart,
   type P75Factors,
   periodDefs,
@@ -30,14 +32,41 @@ import { buyingGapP90, buyingRhythm } from "./flags";
 import { classifyClinic, type Lifecycle } from "./lifecycleRules";
 import { gatedAction } from "./gated";
 import { topDownAllocate } from "./topDown";
+import { baselineDays, bestWindow, dayWeight, goalWeights, lookbackOf } from "./goalCurve";
 import { newClinicFunnelGroups } from "./newClinicFunnel";
 import { eq, O, ordersRows, rows as cubeRows } from "./cube";
 import { dateOf, familyOf, num, splitFamilies, TABLE } from "./powerbi";
+import { labelAtOr, labelDates, lapsingAt, labelDateSpan, labelOf, labelsFor, listMonthOf, pastLabelDates, revenueMonthsFor, tierLists, type TierList } from "./clinicLabels";
+import { cohortHistoryRows } from "./cohortHistory";
+
+/**
+ * The monthly Top 20% lists in force on `days` (analytics/clinicLabels.ts), and the revenue by month ("YYYY-MM") and
+ * clinic they were ranked on (also the monthly revenue in the cohort movement table, analytics/cohortHistory.ts).
+ */
+async function tierListsFor(days: string[]): Promise<{ lists: Map<string, TierList>; monthRev: Map<string, Map<string, number>> }> {
+  const listMonths = [...new Set(days.map(listMonthOf))];
+  const months = revenueMonthsFor(listMonths);
+  const rows = await Promise.all(
+    months.map(m =>
+      ordersRows({ by: ["clinic_id"], start: `${m}-01`, end: monthEnd(`${m}-01`), m: { rev: "revenue" } }),
+    ),
+  );
+  const monthRev = new Map<string, Map<string, number>>();
+  months.forEach((m, i) => {
+    const byClinic = new Map<string, number>();
+    for (const r of rows[i]) {
+      const id = String(r[`${TABLE}[clinic_id]`] ?? "");
+      if (id) byClinic.set(id, (byClinic.get(id) ?? 0) + num(r, "rev"));
+    }
+    monthRev.set(m, byClinic);
+  });
+  return { lists: tierLists(monthRev, listMonths), monthRev };
+}
 
 // Lifecycle stages (Shyam, 2026-10-16): new = first order in the window; retained_* = ordered in the baseline AND the
-// window (top 20% by baseline $ is a value tier of "active"); churned = ordered in the baseline, nothing in the window;
+// window (top 20% = on the company's last-12-months list, clinicLabels.ts, a value tier of "active"); churned = ordered in the baseline, nothing in the window;
 // reactivated = first order before the window, nothing in the baseline, ordering again now (baseline is zero).
-const COHORTS = ["churned", "new", "retained_top20", "retained_rest", "reactivated"] as const;
+const COHORTS = ["churned", "new", "retained_top20", "retained_rest", "lapsing", "reactivated"] as const;
 type Cohort = (typeof COHORTS)[number];
 
 function chunk<T>(rows: T[], size: number): T[][] {
@@ -82,11 +111,11 @@ async function runAll(limit: number, tasks: Array<() => Promise<unknown>>) {
 }
 
 /**
- * Baseline window (Shyam, 2026-10-17): by default the 91 days before the analysis window; "best" picks the 91-day
- * stretch of data with the highest revenue that ends before the window starts; "custom" uses the dates saved in
- * Settings. Both fall back to the default when they cannot be honoured (too little data, overlap with the window).
+ * Baseline window (METRIC_DEFINITIONS.md A2–A3, 2026-11-09): by default ("best") the 91 consecutive days with the highest
+ * company revenue in the 12 months before the quarter that holds the data-through date. It is re-chosen each quarter and
+ * may overlap the analysis window. "custom" uses the dates saved in Settings; "trailing" and the yoy / prior modes keep
+ * their fixed windows. Falls back to the trailing window when there is too little data.
  */
-const BEST_FROM = "2025-01-01";
 export async function resolveBaseline(
   cfg: { autoBaseline?: boolean; baselineSource?: string; baselineStart: string; baselineEnd: string },
   mode: BaselineMode,
@@ -99,29 +128,14 @@ export async function resolveBaseline(
   if (source === "custom" && cfg.baselineStart && cfg.baselineEnd && cfg.baselineEnd < currentStart)
     return { start: cfg.baselineStart, end: cfg.baselineEnd };
   if (source === "best") {
-    const last = addDays(currentStart, -1);
-    const rows = await ordersRows({ day: true, start: BEST_FROM, end: last, m: { rev: "revenue" } });
-    const rev = new Map(rows.map(r => [dateOf(r, "order_date"), num(r, "rev")]));
-    const N = 91;
-    if (diffDays(BEST_FROM, last) + 1 >= N) {
-      let sum = 0, best = -1, bestEnd = last;
-      const win: number[] = [];
-      for (let d = BEST_FROM; d <= last; d = addDays(d, 1)) {
-        const x = rev.get(d) ?? 0;
-        win.push(x); sum += x;
-        if (win.length > N) sum -= win[win.length - N - 1];
-        if (win.length >= N && sum > best) { best = sum; bestEnd = d; }
-      }
-      if (best > 0) return { start: addDays(bestEnd, -(N - 1)), end: bestEnd };
-    }
+    const lb = lookbackOf(currentEnd);
+    const rows = await ordersRows({ day: true, start: lb.start, end: lb.end, m: { rev: "revenue" } });
+    const best = bestWindow(new Map(rows.map(r => [dateOf(r, "order_date"), num(r, "rev")])), currentEnd);
+    if (best) return { start: best.start, end: best.end };
   }
   return trailing;
 }
 
-/**
- * Distinct order dates per clinic up to `cutoff` (no future leak), pulled in
- * month slices from the first order date to keep each DAX payload small.
- */
 export async function fetchOrderDateHistory(
   cutoff: string,
 ): Promise<Map<string, string[]>> {
@@ -190,8 +204,7 @@ export const refreshData = internalAction({
       // date is yesterday or older it has fully landed and the window runs through it (2026-10-20; before, one day was
       // always dropped, so a complete Oct 19 showed as "data to Oct 18").
       const lagDays = Math.min(cfg.lagDays, DEFAULTS.lagDays);
-      const todayPT = new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
-      const latest = maxDate >= todayPT ? addDays(maxDate, -lagDays) : maxDate;
+      const latest = completeThrough(maxDate, lagDays);
       // Main window always rolls forward to the latest data (Shyam, 2026-10-04):
       // the admin UI no longer edits the shared window, so a fixed end froze reps.
       const currentEnd = true
@@ -264,6 +277,9 @@ export const refreshData = internalAction({
       const priorStart = addDays(yearStart, -364).slice(0, 4) + "-06-01";
       const priorEnd = `${Number(currentEnd.slice(0, 4)) - 1}-12-31`;
       const pPrior = ordersRows({ day: true, start: priorStart, end: priorEnd, m: { rev: "revenue", ord: "orders" } });
+      // Goal day weights (METRIC_DEFINITIONS.md A10) need last year's daily revenue, a month either side of the year.
+      const goalYear = Number(currentEnd.slice(0, 4));
+      const pGoalLy = ordersRows({ day: true, start: `${goalYear - 2}-12-01`, end: `${goalYear}-01-31`, m: { rev: "revenue" } });
       const pYtdLead = ordersRows({ by: ["team_lead"], start: yearStart, end: currentEnd, m: { rev: "revenue", ord: "orders" } });
       const pFwdLead = ordersRows({ by: ["team_lead"], start: addDays(currentEnd, -90), end: currentEnd, m: { rev: "revenue", ord: "orders" } });
       // Same year-to-date and trailing-13-week actuals, at clinic grain, so
@@ -389,6 +405,17 @@ export const refreshData = internalAction({
       // Lifetime (as-of-cutoff) revenue and fee/deduction total per clinic —
       // for the High Margin Bleed flag's lifetime deduction rate.
       const pLifetimeAsOf = ordersRows({ by: ["clinic_id"], start: EARLIEST, end: currentEnd, m: { rev: "revenue", ded: "deductions" } });
+      // Monthly Top 20% lists (rolling 12 months) and the dates a label is kept for (analytics/clinicLabels.ts).
+      const labelDays = labelDates(currentStart, currentEnd);
+      const pTierLists = tierListsFor(labelDays);
+      // Owners of clinics that ordered only before this rebuild's other pulls start (same columns as pIdentity), for the
+      // cohort movement table (analytics/cohortHistory.ts).
+      const historyStart = `${labelDays[0].slice(0, 7)}-01`;
+      const pIdentityPast =
+        historyStart < rangeStart
+          ? ordersRows({ by: ["clinic_id", "customer_practice_name", "state", "country_name", "team_lead", "sales_id"],
+              start: historyStart, end: addDays(rangeStart, -1), m: { rev: "revenue" } })
+          : Promise.resolve([] as Awaited<typeof pIdentity>);
 
       // Year-to-date VA-only orders per clinic — paired with the existing
       // YTD order total (pClinicYtd) for the High VA Dependency share.
@@ -484,15 +511,19 @@ export const refreshData = internalAction({
         revenue: num(r, "rev"),
       }));
 
-      const baseDays = eachDay(baselineStart, baselineEnd);
-      const baseCounts = dayCountsOf(baseDays);
+      // METRIC_DEFINITIONS.md A4–A5: weekday holidays are left out of the baseline window and outlier days are capped at
+      // 2x their weekday's median (from company revenue). Every baseline sum below is weighted by bw(date).
+      const baseDayInfo = baselineDays(new Map(daily.map(d => [d.date, d.revenue] as const)), baselineStart, baselineEnd);
+      const baseCounts = baseDayInfo.counts;
+      const bw = (d: string) => dayWeight(baseDayInfo, d);
 
       const stateBaseRows = await pStateBase;
       const stateTotals = new Map<string, number[]>();
       for (const r of stateBaseRows) {
         const st = String(r[`${TABLE}[state]`] ?? "(blank)");
         const arr = stateTotals.get(st) ?? [0, 0, 0, 0, 0, 0, 0];
-        arr[dow(dateOf(r, "order_date"))] += num(r, "rev");
+        const sd = dateOf(r, "order_date");
+        arr[dow(sd)] += num(r, "rev") * bw(sd);
         stateTotals.set(st, arr);
       }
 
@@ -522,8 +553,8 @@ export const refreshData = internalAction({
             rev: [0, 0, 0, 0, 0, 0, 0],
             ord: [0, 0, 0, 0, 0, 0, 0],
           };
-          b.rev[dow(date)] += num(r, "rev");
-          b.ord[dow(date)] += num(r, "ord");
+          b.rev[dow(date)] += num(r, "rev") * bw(date);
+          b.ord[dow(date)] += num(r, "ord") * bw(date);
           channelBase.set(channel, b);
         }
       }
@@ -588,14 +619,15 @@ export const refreshData = internalAction({
           const rev = num(r, "rev");
           const ord = num(r, "ord");
           const pat = num(r, "pat");
-          b.rev[i] += rev;
-          b.ord[i] += ord;
-          b.bRev[i] += num(r, "brev");
-          b.bOrd[i] += num(r, "bord");
-          b.pat[i] += pat;
-          b.total += rev;
-          b.orders += ord;
-          b.patients += pat;
+          const w = bw(d);
+          b.rev[i] += rev * w;
+          b.ord[i] += ord * w;
+          b.bRev[i] += num(r, "brev") * w;
+          b.bOrd[i] += num(r, "bord") * w;
+          b.pat[i] += pat * w;
+          b.total += rev * w;
+          b.orders += ord * w;
+          b.patients += pat * w;
           baseByClinic.set(id, b);
           clinicBaseDays.push({
             clinic: id,
@@ -689,21 +721,26 @@ export const refreshData = internalAction({
         priorOf.set(String(r[`${TABLE}[clinic_id]`] ?? ""), { rev: num(r, "rev"), ord: num(r, "ord") });
       }
       const lifeYear = currentEnd.slice(0, 4);
+      const { lists: tierListOf, monthRev: tierMonthRev } = await pTierLists;
+      const currentList = tierListOf.get(listMonthOf(currentEnd));
+      const labelAtOf = new Map<string, Record<string, string>>();
       const lifeOf = new Map<string, Lifecycle>();
       const lifeScope = new Set<string>([...baseByClinic.keys(), ...currentByClinic.keys()]);
       for (const [lid, fo] of firstOrderOf) if (fo.startsWith(lifeYear)) lifeScope.add(lid);
       const newBaseRemoved = new Map<string, ClinicBase>();
       const ownHistoryAdded = new Map<string, ClinicBase>();
       for (const id of lifeScope) {
-        const lc = classifyClinic({
+        const lcInput = {
           firstOrder: firstOrderOf.get(id) ?? "",
           orderDates: orderDatesForLife.get(id) ?? [],
-          cutoff: currentEnd,
           hasBaselineRevenue: (baseByClinic.get(id)?.total ?? 0) > 0,
           hasWindowRevenue: (currentByClinic.get(id) ?? 0) > 0,
           priorRevenue: priorOf.get(id)?.rev ?? 0,
-        });
+        };
+        const lc = classifyClinic({ ...lcInput, cutoff: currentEnd });
         lifeOf.set(id, lc);
+        // The label at every month-end the window can show (and the one before it), same rules, other cutoffs.
+        labelAtOf.set(id, labelsFor({ ...lcInput, clinic: id }, labelDays, tierListOf));
         if (lc.isNew) {
           // New clinics carry no baseline: take whatever the baseline window gave them out of every baseline sum.
           const b0 = baseByClinic.get(id);
@@ -715,7 +752,7 @@ export const refreshData = internalAction({
           const pr = priorOf.get(id)!;
           const rRev = pr.rev / 365, rOrd = pr.ord / 365;
           const flat = (r: number) => baseCounts.map(c => r * c);
-          const nDays = baseDays.length;
+          const nDays = baseCounts.reduce((t, c) => t + c, 0);
           const b1: ClinicBase = {
             rev: flat(rRev), ord: flat(rOrd), bRev: zero(), bOrd: zero(), pat: zero(),
             total: rRev * nDays, orders: rOrd * nDays, patients: 0,
@@ -733,32 +770,13 @@ export const refreshData = internalAction({
       });
       const priorNewTotal = newMonthRev.reduce((t, x) => t + x, 0);
       const newPhasing = priorNewTotal > 0 ? newMonthRev.map(x => x / priorNewTotal) : undefined;
-      const retained: string[] = [];
-      for (const [id] of baseByClinic) {
-        const lc = lifeOf.get(id);
-        if (lc && lc.life === "active" && (currentByClinic.get(id) ?? 0) > 0) retained.push(id);
-      }
-      retained.sort(
-        (a, b) =>
-          (baseByClinic.get(b)?.total ?? 0) - (baseByClinic.get(a)?.total ?? 0),
-      );
-      const topCount = Math.floor(retained.length / 5);
-      const retainedLabel = new Map<string, Cohort>();
-      retained.forEach((id, i) => {
-        retainedLabel.set(
-          id,
-          i < topCount ? "retained_top20" : "retained_rest",
-        );
-      });
-      // One label per clinic. Active new clinics are the "new" cohort (an Active tier in the trees); silent ones are
-      // churned and reactivated ones reactivated, whether they are new or older.
+      // One label per clinic (analytics/clinicLabels.ts). Active new clinics are the "new" cohort (an Active tier in the
+      // trees); silent ones are churned and reactivated ones reactivated, whether they are new or older. An active
+      // established clinic is "top 20%" when it is on this month's company list (rolling 12 months of revenue), the same
+      // list in every window and for every rep; before 2026-11 it was the top fifth of retained clinics by baseline revenue.
       const actualCohortOf = new Map<string, Cohort>();
-      for (const [id, lc] of lifeOf) {
-        actualCohortOf.set(
-          id,
-          lc.life === "churned" ? "churned" : lc.life === "reactivated" ? "reactivated" : lc.isNew ? "new" : (retainedLabel.get(id) ?? "retained_rest"),
-        );
-      }
+      for (const [id, lc] of lifeOf)
+        actualCohortOf.set(id, labelOf(lc, currentList?.top.has(id) ?? false, lc.life === "active" && !lc.isNew && lapsingAt(orderDatesForLife.get(id) ?? [], currentEnd)));
       const expectedCohortOf = actualCohortOf;
       const cohortOf = actualCohortOf;
 
@@ -772,7 +790,7 @@ export const refreshData = internalAction({
         for (let i = 0; i < 7; i++) a.totals[i] += base.rev[i];
       }
       for (const [, c] of cohortOf) agg.get(c)!.clinics += 1;
-      const cohortBaseline = COHORTS.map(c => ({
+      const cohortBaseline: Array<{ cohort: string; rates: number[]; clinics: number; labelDate?: string }> = COHORTS.map(c => ({
         cohort: c,
         rates: ratesFrom(agg.get(c)!.totals, baseCounts, bucket),
         clinics: agg.get(c)!.clinics,
@@ -786,10 +804,43 @@ export const refreshData = internalAction({
         const key = `${row.date}|${c}`;
         cohortDayMap.set(key, (cohortDayMap.get(key) ?? 0) + row.revenue);
       }
-      const cohortDaily = [...cohortDayMap].map(([key, revenue]) => {
+      const cohortDaily: Array<{ date: string; cohort: string; revenue: number; labelDate?: string }> = [...cohortDayMap].map(([key, revenue]) => {
         const [date, cohort] = key.split("|");
         return { date, cohort, revenue };
       });
+      // Past windows group clinics by their label then (clinicLabels.ts), as the clinic list behind a branch does, so the
+      // tree and its list agree on Last month / Last quarter. One set of rows per past month-end, tagged with labelDate;
+      // the untagged rows above stay the current windows' (2026-11-20).
+      for (const ld of pastLabelDates(currentStart, currentEnd)) {
+        const at = (id: string) => labelAtOr(labelAtOf.get(id), ld, cohortOf.get(id) ?? "") as Cohort | "";
+        const aggAt = new Map<Cohort, { totals: number[]; clinics: number }>();
+        for (const c of COHORTS) aggAt.set(c, { totals: zero(), clinics: 0 });
+        for (const [id, base] of baseByClinic) {
+          const c = at(id);
+          if (!c) continue;
+          const a = aggAt.get(c)!;
+          for (let i = 0; i < 7; i++) a.totals[i] += base.rev[i];
+        }
+        for (const id of cohortOf.keys()) {
+          const c = at(id);
+          if (c) aggAt.get(c)!.clinics += 1;
+        }
+        for (const c of COHORTS)
+          cohortBaseline.push({ cohort: c, rates: ratesFrom(aggAt.get(c)!.totals, baseCounts, bucket), clinics: aggAt.get(c)!.clinics, labelDate: ld });
+        const span = labelDateSpan(ld);
+        const dayAt = new Map<string, number>();
+        for (const row of clinicDays) {
+          if (row.date < span.start || row.date > span.end) continue;
+          const c = at(row.clinic);
+          if (!c) continue;
+          const key = `${row.date}|${c}`;
+          dayAt.set(key, (dayAt.get(key) ?? 0) + row.revenue);
+        }
+        for (const [key, revenue] of dayAt) {
+          const [date, cohort] = key.split("|");
+          cohortDaily.push({ date, cohort, revenue, labelDate: ld });
+        }
+      }
 
       await ctx.runMutation(internal.ingest.progressLog, {
         id: logId,
@@ -851,10 +902,11 @@ export const refreshData = internalAction({
         for (const r of rows) {
           const fams = splitFamilies(familyOf(r));
           const i = dow(dateOf(r, "order_date"));
-          const rev = num(r, "rev") / fams.length;
-          const ord = num(r, "ord");
-          const bRev = num(r, "brev") / fams.length;
-          const bOrd = num(r, "bord");
+          const w = bw(dateOf(r, "order_date"));
+          const rev = (num(r, "rev") / fams.length) * w;
+          const ord = num(r, "ord") * w;
+          const bRev = (num(r, "brev") / fams.length) * w;
+          const bOrd = num(r, "bord") * w;
           const sales = salesLabelOf(r);
           for (const f of fams) {
             for (const [scope, sRev, sOrd] of [
@@ -908,10 +960,11 @@ export const refreshData = internalAction({
           for (const r of nrows) {
             const fams = splitFamilies(familyOf(r));
             const i = dow(dateOf(r, "order_date"));
-            const rev = num(r, "rev") / fams.length;
-            const ord = num(r, "ord");
-            const bRev = num(r, "brev") / fams.length;
-            const bOrd = num(r, "bord");
+            const w = bw(dateOf(r, "order_date"));
+            const rev = (num(r, "rev") / fams.length) * w;
+            const ord = num(r, "ord") * w;
+            const bRev = (num(r, "brev") / fams.length) * w;
+            const bOrd = num(r, "bord") * w;
             const sales = salesLabelOf(r);
             for (const f of fams) {
               for (const [scope, sRev, sOrd] of [
@@ -1579,6 +1632,35 @@ export const refreshData = internalAction({
         monthOrdersOf.set(clinic, series.filter(o => o > 0).length);
       }
 
+      // Cohort movement table (analytics/cohortHistory.ts): every clinic with a label in the last 12 months, with its
+      // labels and monthly revenue. Owners come from the same pull as clinicMeta's, or the earlier one for quiet clinics.
+      const pastOwner = new Map<string, { name: string; sales: string; teamLead: string; rev: number }>();
+      for (const r of await pIdentityPast) {
+        const id = String(r[`${TABLE}[clinic_id]`]);
+        const rev = num(r, "rev");
+        if ((pastOwner.get(id)?.rev ?? -Infinity) >= rev) continue;
+        const salesId = String(r[`${TABLE}[sales_id]`] ?? "");
+        const lead = String(r[`${TABLE}[team_lead]`] ?? "").trim();
+        pastOwner.set(id, {
+          name: String(r[`${TABLE}[customer_practice_name]`] ?? `Clinic ${id}`),
+          sales: salesName.get(salesId) ?? (salesId && salesId !== "null" ? `Sales ${salesId}` : "—"),
+          teamLead: lead && lead !== "null" ? lead : "—",
+          rev,
+        });
+      }
+      const historyMonth = currentEnd.slice(0, 7);
+      const cohortHistory = cohortHistoryRows({
+        labelDays,
+        lists: tierListOf,
+        monthRev: tierMonthRev,
+        current: { month: historyMonth, rev: new Map([...(periodAgg.get(`m:${historyMonth}`) ?? new Map<string, Agg>())].map(([c, a]) => [c, a.revenue])) },
+        labelAtOf,
+        firstOrderOf,
+        orderDatesOf: orderDatesForLife,
+        priorRevOf: id => priorOf.get(id)?.rev ?? 0,
+        identityOf: id => identity.get(id) ?? pastOwner.get(id),
+      });
+
       const clinicMeta = [...cohortOf].map(([clinic, cohort]) => {
         const b = baseByClinic.get(clinic);
         const idty = identity.get(clinic);
@@ -1637,6 +1719,12 @@ export const refreshData = internalAction({
           bdSinceLastOrder: rhythmOf.get(clinic)?.bdSinceLastOrder,
           p90GapBd: rhythmOf.get(clinic)?.p90GapBd,
           signupDate: clinicSignupOf.get(clinic),
+          // Label per month-end (short codes, analytics/clinicLabels.ts) and this month's Top 20% standing.
+          labelAt: labelAtOf.get(clinic) ?? {},
+          t12Revenue: currentList?.t12.get(clinic) ?? 0,
+          tierRank: currentList?.rank.get(clinic),
+          tierCount: currentList?.count ?? 0,
+          tierLine: currentList?.line ?? 0,
         };
       });
 
@@ -1662,7 +1750,7 @@ export const refreshData = internalAction({
         Array<{ date: string; revenue: number }>
       >();
       const seenDay = new Set<string>();
-      for (const row of [...clinicBaseDays, ...clinicDays]) {
+      for (const row of [...clinicBaseDays.filter(r => r.date < currentStart), ...clinicDays]) {
         if (row.orders <= 0) continue;
         const k = `${row.clinic}|${row.date}`;
         if (seenDay.has(k)) continue;
@@ -1895,7 +1983,8 @@ export const refreshData = internalAction({
         om.set(date, (om.get(date) ?? 0) + ord);
         clinicDateOrd.set(clinic, om);
       };
-      for (const r of clinicBaseDays)
+      // The baseline window can overlap the analysis window: its days from currentStart on are already in clinicDays.
+      for (const r of clinicBaseDays.filter(x => x.date < currentStart))
         addClinicDay(r.clinic, r.date, r.revenue, r.orders);
       for (const r of clinicDays)
         addClinicDay(r.clinic, r.date, r.revenue, r.orders);
@@ -1917,7 +2006,7 @@ export const refreshData = internalAction({
         m.set(date, (m.get(date) ?? 0) + v2);
         store.set(key, m);
       };
-      const allClinicDays = [...clinicBaseDays, ...clinicDays];
+      const allClinicDays = [...clinicBaseDays.filter(r => r.date < currentStart), ...clinicDays];
       for (const r of allClinicDays) {
         const idty = identity.get(r.clinic);
         const lead = idty?.teamLead ?? "—";
@@ -1986,7 +2075,7 @@ export const refreshData = internalAction({
       }
       // Top-down allocation [Shyam, 2026-10-12]: overall → geo → rep×geo;
       // reps/leads are sums of their cells. Clinic P75 stays unscaled.
-      const td = topDownAllocate({ defs, planOf, days: allClinicDays, identity, rates: clinicMeta.map(m => ({ clinic: m.clinic, rev: m.rev, ord: m.ord })), companyDaily: daily, target: { annual: cfg.annualTarget ?? 130_000_000, year: Number(currentEnd.slice(0, 4)), newSlice: (cfg as { newBusinessGoal?: number }).newBusinessGoal ?? (priorNewTotal || 0.05 * (cfg.annualTarget ?? 130_000_000)), newPhasing, newDefaultSlice: priorNewTotal || undefined } });
+      const td = topDownAllocate({ defs, planOf, days: allClinicDays, identity, rates: clinicMeta.map(m => ({ clinic: m.clinic, rev: m.rev, ord: m.ord })), companyDaily: daily, target: { annual: cfg.annualTarget ?? DEFAULT_ANNUAL_TARGET, year: Number(currentEnd.slice(0, 4)), newSlice: (cfg as { newBusinessGoal?: number }).newBusinessGoal ?? (priorNewTotal || 0.05 * (cfg.annualTarget ?? DEFAULT_ANNUAL_TARGET)), newPhasing, newDefaultSlice: priorNewTotal || undefined, weights: goalWeights(new Map((await pGoalLy).map(r => [dateOf(r, "order_date"), num(r, "rev")] as const)), goalYear) } });
       const leadPeriodBaseline = td.lead;
       const salesPeriodBaseline = td.sales;
       // Clinic expectations are no longer scaled to reps: every clinic's goal is its baseline x the period goal factor (baseline.ts).
@@ -2034,6 +2123,10 @@ export const refreshData = internalAction({
         ...chunk(clinicMeta, 500).map(
           rows => () =>
             ctx.runMutation(internal.ingest.putClinicMeta, { rows, gen }),
+        ),
+        ...chunk(cohortHistory, 500).map(
+          rows => () =>
+            ctx.runMutation(internal.ingest.putCohortHistory, { rows, gen }),
         ),
         ...chunk(newClinicOrderSeq, 500).map(
           rows => () =>
@@ -2162,7 +2255,7 @@ export const refreshData = internalAction({
         gen,
         genSeq: gen,
         baseRevAll: clinicMeta.reduce((t, m) => t + m.baseRev, 0),
-        baseOrdersAll: clinicMeta.reduce((t, m) => t + m.baseOrders, 0),
+        baseOrdersAll: clinicMeta.reduce((t, m) => t + m.baseOrders, 0), baselineCounts: baseDayInfo.counts, baselineWeights: Object.entries(baseDayInfo.weight).filter(([, w]) => w !== 1).map(([d, w]) => ({ d, w })),
       });
       // Stale drill cache keys are gen-agnostic, so clear that small table now.
       for (let i = 0; i < 20; i++) {
@@ -2340,6 +2433,9 @@ export const refreshSnapshot = internalAction({
       const priorStart = addDays(yearStart, -364).slice(0, 4) + "-06-01";
       const priorEnd = `${Number(currentEnd.slice(0, 4)) - 1}-12-31`;
       const pPrior = ordersRows({ day: true, start: priorStart, end: priorEnd, m: { rev: "revenue", ord: "orders" } });
+      // Goal day weights (METRIC_DEFINITIONS.md A10) need last year's daily revenue, a month either side of the year.
+      const goalYear = Number(currentEnd.slice(0, 4));
+      const pGoalLy = ordersRows({ day: true, start: `${goalYear - 2}-12-01`, end: `${goalYear}-01-31`, m: { rev: "revenue" } });
       const pYtdLead = ordersRows({ by: ["team_lead"], start: yearStart, end: currentEnd, m: { rev: "revenue", ord: "orders" } });
       const pFwdLead = ordersRows({ by: ["team_lead"], start: addDays(currentEnd, -90), end: currentEnd, m: { rev: "revenue", ord: "orders" } });
       // Same year-to-date and trailing-13-week actuals, at clinic grain, so
@@ -2465,6 +2561,17 @@ export const refreshSnapshot = internalAction({
       // Lifetime (as-of-cutoff) revenue and fee/deduction total per clinic —
       // for the High Margin Bleed flag's lifetime deduction rate.
       const pLifetimeAsOf = ordersRows({ by: ["clinic_id"], start: EARLIEST, end: currentEnd, m: { rev: "revenue", ded: "deductions" } });
+      // Monthly Top 20% lists (rolling 12 months) and the dates a label is kept for (analytics/clinicLabels.ts).
+      const labelDays = labelDates(currentStart, currentEnd);
+      const pTierLists = tierListsFor(labelDays);
+      // Owners of clinics that ordered only before this rebuild's other pulls start (same columns as pIdentity), for the
+      // cohort movement table (analytics/cohortHistory.ts).
+      const historyStart = `${labelDays[0].slice(0, 7)}-01`;
+      const pIdentityPast =
+        historyStart < rangeStart
+          ? ordersRows({ by: ["clinic_id", "customer_practice_name", "state", "country_name", "team_lead", "sales_id"],
+              start: historyStart, end: addDays(rangeStart, -1), m: { rev: "revenue" } })
+          : Promise.resolve([] as Awaited<typeof pIdentity>);
 
       // Year-to-date VA-only orders per clinic — paired with the existing
       // YTD order total (pClinicYtd) for the High VA Dependency share.
@@ -2559,15 +2666,19 @@ export const refreshSnapshot = internalAction({
         revenue: num(r, "rev"),
       }));
 
-      const baseDays = eachDay(baselineStart, baselineEnd);
-      const baseCounts = dayCountsOf(baseDays);
+      // METRIC_DEFINITIONS.md A4–A5: weekday holidays are left out of the baseline window and outlier days are capped at
+      // 2x their weekday's median (from company revenue). Every baseline sum below is weighted by bw(date).
+      const baseDayInfo = baselineDays(new Map(daily.map(d => [d.date, d.revenue] as const)), baselineStart, baselineEnd);
+      const baseCounts = baseDayInfo.counts;
+      const bw = (d: string) => dayWeight(baseDayInfo, d);
 
       const stateBaseRows = await pStateBase;
       const stateTotals = new Map<string, number[]>();
       for (const r of stateBaseRows) {
         const st = String(r[`${TABLE}[state]`] ?? "(blank)");
         const arr = stateTotals.get(st) ?? [0, 0, 0, 0, 0, 0, 0];
-        arr[dow(dateOf(r, "order_date"))] += num(r, "rev");
+        const sd = dateOf(r, "order_date");
+        arr[dow(sd)] += num(r, "rev") * bw(sd);
         stateTotals.set(st, arr);
       }
 
@@ -2597,8 +2708,8 @@ export const refreshSnapshot = internalAction({
             rev: [0, 0, 0, 0, 0, 0, 0],
             ord: [0, 0, 0, 0, 0, 0, 0],
           };
-          b.rev[dow(date)] += num(r, "rev");
-          b.ord[dow(date)] += num(r, "ord");
+          b.rev[dow(date)] += num(r, "rev") * bw(date);
+          b.ord[dow(date)] += num(r, "ord") * bw(date);
           channelBase.set(channel, b);
         }
       }
@@ -2654,14 +2765,15 @@ export const refreshSnapshot = internalAction({
           const rev = num(r, "rev");
           const ord = num(r, "ord");
           const pat = num(r, "pat");
-          b.rev[i] += rev;
-          b.ord[i] += ord;
-          b.bRev[i] += num(r, "brev");
-          b.bOrd[i] += num(r, "bord");
-          b.pat[i] += pat;
-          b.total += rev;
-          b.orders += ord;
-          b.patients += pat;
+          const w = bw(d);
+          b.rev[i] += rev * w;
+          b.ord[i] += ord * w;
+          b.bRev[i] += num(r, "brev") * w;
+          b.bOrd[i] += num(r, "bord") * w;
+          b.pat[i] += pat * w;
+          b.total += rev * w;
+          b.orders += ord * w;
+          b.patients += pat * w;
           baseByClinic.set(id, b);
           clinicBaseDays.push({
             clinic: id,
@@ -2750,21 +2862,26 @@ export const refreshSnapshot = internalAction({
         priorOf.set(String(r[`${TABLE}[clinic_id]`] ?? ""), { rev: num(r, "rev"), ord: num(r, "ord") });
       }
       const lifeYear = currentEnd.slice(0, 4);
+      const { lists: tierListOf, monthRev: tierMonthRev } = await pTierLists;
+      const currentList = tierListOf.get(listMonthOf(currentEnd));
+      const labelAtOf = new Map<string, Record<string, string>>();
       const lifeOf = new Map<string, Lifecycle>();
       const lifeScope = new Set<string>([...baseByClinic.keys(), ...currentByClinic.keys()]);
       for (const [lid, fo] of firstOrderOf) if (fo.startsWith(lifeYear)) lifeScope.add(lid);
       const newBaseRemoved = new Map<string, ClinicBase>();
       const ownHistoryAdded = new Map<string, ClinicBase>();
       for (const id of lifeScope) {
-        const lc = classifyClinic({
+        const lcInput = {
           firstOrder: firstOrderOf.get(id) ?? "",
           orderDates: orderDatesForLife.get(id) ?? [],
-          cutoff: currentEnd,
           hasBaselineRevenue: (baseByClinic.get(id)?.total ?? 0) > 0,
           hasWindowRevenue: (currentByClinic.get(id) ?? 0) > 0,
           priorRevenue: priorOf.get(id)?.rev ?? 0,
-        });
+        };
+        const lc = classifyClinic({ ...lcInput, cutoff: currentEnd });
         lifeOf.set(id, lc);
+        // The label at every month-end the window can show (and the one before it), same rules, other cutoffs.
+        labelAtOf.set(id, labelsFor({ ...lcInput, clinic: id }, labelDays, tierListOf));
         if (lc.isNew) {
           // New clinics carry no baseline: take whatever the baseline window gave them out of every baseline sum.
           const b0 = baseByClinic.get(id);
@@ -2776,7 +2893,7 @@ export const refreshSnapshot = internalAction({
           const pr = priorOf.get(id)!;
           const rRev = pr.rev / 365, rOrd = pr.ord / 365;
           const flat = (r: number) => baseCounts.map(c => r * c);
-          const nDays = baseDays.length;
+          const nDays = baseCounts.reduce((t, c) => t + c, 0);
           const b1: ClinicBase = {
             rev: flat(rRev), ord: flat(rOrd), bRev: zero(), bOrd: zero(), pat: zero(),
             total: rRev * nDays, orders: rOrd * nDays, patients: 0,
@@ -2794,32 +2911,13 @@ export const refreshSnapshot = internalAction({
       });
       const priorNewTotal = newMonthRev.reduce((t, x) => t + x, 0);
       const newPhasing = priorNewTotal > 0 ? newMonthRev.map(x => x / priorNewTotal) : undefined;
-      const retained: string[] = [];
-      for (const [id] of baseByClinic) {
-        const lc = lifeOf.get(id);
-        if (lc && lc.life === "active" && (currentByClinic.get(id) ?? 0) > 0) retained.push(id);
-      }
-      retained.sort(
-        (a, b) =>
-          (baseByClinic.get(b)?.total ?? 0) - (baseByClinic.get(a)?.total ?? 0),
-      );
-      const topCount = Math.floor(retained.length / 5);
-      const retainedLabel = new Map<string, Cohort>();
-      retained.forEach((id, i) => {
-        retainedLabel.set(
-          id,
-          i < topCount ? "retained_top20" : "retained_rest",
-        );
-      });
-      // One label per clinic. Active new clinics are the "new" cohort (an Active tier in the trees); silent ones are
-      // churned and reactivated ones reactivated, whether they are new or older.
+      // One label per clinic (analytics/clinicLabels.ts). Active new clinics are the "new" cohort (an Active tier in the
+      // trees); silent ones are churned and reactivated ones reactivated, whether they are new or older. An active
+      // established clinic is "top 20%" when it is on this month's company list (rolling 12 months of revenue), the same
+      // list in every window and for every rep; before 2026-11 it was the top fifth of retained clinics by baseline revenue.
       const actualCohortOf = new Map<string, Cohort>();
-      for (const [id, lc] of lifeOf) {
-        actualCohortOf.set(
-          id,
-          lc.life === "churned" ? "churned" : lc.life === "reactivated" ? "reactivated" : lc.isNew ? "new" : (retainedLabel.get(id) ?? "retained_rest"),
-        );
-      }
+      for (const [id, lc] of lifeOf)
+        actualCohortOf.set(id, labelOf(lc, currentList?.top.has(id) ?? false, lc.life === "active" && !lc.isNew && lapsingAt(orderDatesForLife.get(id) ?? [], currentEnd)));
       const expectedCohortOf = actualCohortOf;
       const cohortOf = actualCohortOf;
 
@@ -2833,7 +2931,7 @@ export const refreshSnapshot = internalAction({
         for (let i = 0; i < 7; i++) a.totals[i] += base.rev[i];
       }
       for (const [, c] of cohortOf) agg.get(c)!.clinics += 1;
-      const cohortBaseline = COHORTS.map(c => ({
+      const cohortBaseline: Array<{ cohort: string; rates: number[]; clinics: number; labelDate?: string }> = COHORTS.map(c => ({
         cohort: c,
         rates: ratesFrom(agg.get(c)!.totals, baseCounts, bucket),
         clinics: agg.get(c)!.clinics,
@@ -2847,10 +2945,43 @@ export const refreshSnapshot = internalAction({
         const key = `${row.date}|${c}`;
         cohortDayMap.set(key, (cohortDayMap.get(key) ?? 0) + row.revenue);
       }
-      const cohortDaily = [...cohortDayMap].map(([key, revenue]) => {
+      const cohortDaily: Array<{ date: string; cohort: string; revenue: number; labelDate?: string }> = [...cohortDayMap].map(([key, revenue]) => {
         const [date, cohort] = key.split("|");
         return { date, cohort, revenue };
       });
+      // Past windows group clinics by their label then (clinicLabels.ts), as the clinic list behind a branch does, so the
+      // tree and its list agree on Last month / Last quarter. One set of rows per past month-end, tagged with labelDate;
+      // the untagged rows above stay the current windows' (2026-11-20).
+      for (const ld of pastLabelDates(currentStart, currentEnd)) {
+        const at = (id: string) => labelAtOr(labelAtOf.get(id), ld, cohortOf.get(id) ?? "") as Cohort | "";
+        const aggAt = new Map<Cohort, { totals: number[]; clinics: number }>();
+        for (const c of COHORTS) aggAt.set(c, { totals: zero(), clinics: 0 });
+        for (const [id, base] of baseByClinic) {
+          const c = at(id);
+          if (!c) continue;
+          const a = aggAt.get(c)!;
+          for (let i = 0; i < 7; i++) a.totals[i] += base.rev[i];
+        }
+        for (const id of cohortOf.keys()) {
+          const c = at(id);
+          if (c) aggAt.get(c)!.clinics += 1;
+        }
+        for (const c of COHORTS)
+          cohortBaseline.push({ cohort: c, rates: ratesFrom(aggAt.get(c)!.totals, baseCounts, bucket), clinics: aggAt.get(c)!.clinics, labelDate: ld });
+        const span = labelDateSpan(ld);
+        const dayAt = new Map<string, number>();
+        for (const row of clinicDays) {
+          if (row.date < span.start || row.date > span.end) continue;
+          const c = at(row.clinic);
+          if (!c) continue;
+          const key = `${row.date}|${c}`;
+          dayAt.set(key, (dayAt.get(key) ?? 0) + row.revenue);
+        }
+        for (const [key, revenue] of dayAt) {
+          const [date, cohort] = key.split("|");
+          cohortDaily.push({ date, cohort, revenue, labelDate: ld });
+        }
+      }
 
       // 4c. Product families (level 2 under volume / product mix).
       // product_family lives on the line-level test table but resolves to one
@@ -2903,10 +3034,11 @@ export const refreshSnapshot = internalAction({
         for (const r of rows) {
           const fams = splitFamilies(familyOf(r));
           const i = dow(dateOf(r, "order_date"));
-          const rev = num(r, "rev") / fams.length;
-          const ord = num(r, "ord");
-          const bRev = num(r, "brev") / fams.length;
-          const bOrd = num(r, "bord");
+          const w = bw(dateOf(r, "order_date"));
+          const rev = (num(r, "rev") / fams.length) * w;
+          const ord = num(r, "ord") * w;
+          const bRev = (num(r, "brev") / fams.length) * w;
+          const bOrd = num(r, "bord") * w;
           const sales = salesLabelOf(r);
           for (const f of fams) {
             for (const [scope, sRev, sOrd] of [
@@ -2960,10 +3092,11 @@ export const refreshSnapshot = internalAction({
           for (const r of nrows) {
             const fams = splitFamilies(familyOf(r));
             const i = dow(dateOf(r, "order_date"));
-            const rev = num(r, "rev") / fams.length;
-            const ord = num(r, "ord");
-            const bRev = num(r, "brev") / fams.length;
-            const bOrd = num(r, "bord");
+            const w = bw(dateOf(r, "order_date"));
+            const rev = (num(r, "rev") / fams.length) * w;
+            const ord = num(r, "ord") * w;
+            const bRev = (num(r, "brev") / fams.length) * w;
+            const bOrd = num(r, "bord") * w;
             const sales = salesLabelOf(r);
             for (const f of fams) {
               for (const [scope, sRev, sOrd] of [
@@ -3622,6 +3755,35 @@ export const refreshSnapshot = internalAction({
         monthOrdersOf.set(clinic, series.filter(o => o > 0).length);
       }
 
+      // Cohort movement table (analytics/cohortHistory.ts): every clinic with a label in the last 12 months, with its
+      // labels and monthly revenue. Owners come from the same pull as clinicMeta's, or the earlier one for quiet clinics.
+      const pastOwner = new Map<string, { name: string; sales: string; teamLead: string; rev: number }>();
+      for (const r of await pIdentityPast) {
+        const id = String(r[`${TABLE}[clinic_id]`]);
+        const rev = num(r, "rev");
+        if ((pastOwner.get(id)?.rev ?? -Infinity) >= rev) continue;
+        const salesId = String(r[`${TABLE}[sales_id]`] ?? "");
+        const lead = String(r[`${TABLE}[team_lead]`] ?? "").trim();
+        pastOwner.set(id, {
+          name: String(r[`${TABLE}[customer_practice_name]`] ?? `Clinic ${id}`),
+          sales: salesName.get(salesId) ?? (salesId && salesId !== "null" ? `Sales ${salesId}` : "—"),
+          teamLead: lead && lead !== "null" ? lead : "—",
+          rev,
+        });
+      }
+      const historyMonth = currentEnd.slice(0, 7);
+      const cohortHistory = cohortHistoryRows({
+        labelDays,
+        lists: tierListOf,
+        monthRev: tierMonthRev,
+        current: { month: historyMonth, rev: new Map([...(periodAgg.get(`m:${historyMonth}`) ?? new Map<string, Agg>())].map(([c, a]) => [c, a.revenue])) },
+        labelAtOf,
+        firstOrderOf,
+        orderDatesOf: orderDatesForLife,
+        priorRevOf: id => priorOf.get(id)?.rev ?? 0,
+        identityOf: id => identity.get(id) ?? pastOwner.get(id),
+      });
+
       const clinicMeta = [...cohortOf].map(([clinic, cohort]) => {
         const b = baseByClinic.get(clinic);
         const idty = identity.get(clinic);
@@ -3680,6 +3842,12 @@ export const refreshSnapshot = internalAction({
           bdSinceLastOrder: rhythmOf.get(clinic)?.bdSinceLastOrder,
           p90GapBd: rhythmOf.get(clinic)?.p90GapBd,
           signupDate: clinicSignupOf.get(clinic),
+          // Label per month-end (short codes, analytics/clinicLabels.ts) and this month's Top 20% standing.
+          labelAt: labelAtOf.get(clinic) ?? {},
+          t12Revenue: currentList?.t12.get(clinic) ?? 0,
+          tierRank: currentList?.rank.get(clinic),
+          tierCount: currentList?.count ?? 0,
+          tierLine: currentList?.line ?? 0,
         };
       });
 
@@ -3705,7 +3873,7 @@ export const refreshSnapshot = internalAction({
         Array<{ date: string; revenue: number }>
       >();
       const seenDay = new Set<string>();
-      for (const row of [...clinicBaseDays, ...clinicDays]) {
+      for (const row of [...clinicBaseDays.filter(r => r.date < currentStart), ...clinicDays]) {
         if (row.orders <= 0) continue;
         const k = `${row.clinic}|${row.date}`;
         if (seenDay.has(k)) continue;
@@ -3930,7 +4098,8 @@ export const refreshSnapshot = internalAction({
         om.set(date, (om.get(date) ?? 0) + ord);
         clinicDateOrd.set(clinic, om);
       };
-      for (const r of clinicBaseDays)
+      // The baseline window can overlap the analysis window: its days from currentStart on are already in clinicDays.
+      for (const r of clinicBaseDays.filter(x => x.date < currentStart))
         addClinicDay(r.clinic, r.date, r.revenue, r.orders);
       for (const r of clinicDays)
         addClinicDay(r.clinic, r.date, r.revenue, r.orders);
@@ -3952,7 +4121,7 @@ export const refreshSnapshot = internalAction({
         m.set(date, (m.get(date) ?? 0) + v2);
         store.set(key, m);
       };
-      const allClinicDays = [...clinicBaseDays, ...clinicDays];
+      const allClinicDays = [...clinicBaseDays.filter(r => r.date < currentStart), ...clinicDays];
       for (const r of allClinicDays) {
         const idty = identity.get(r.clinic);
         const lead = idty?.teamLead ?? "—";
@@ -4021,7 +4190,7 @@ export const refreshSnapshot = internalAction({
       }
       // Top-down allocation [Shyam, 2026-10-12]: overall → geo → rep×geo;
       // reps/leads are sums of their cells. Clinic P75 stays unscaled.
-      const td = topDownAllocate({ defs, planOf, days: allClinicDays, identity, rates: clinicMeta.map(m => ({ clinic: m.clinic, rev: m.rev, ord: m.ord })), companyDaily: daily, target: { annual: cfg.annualTarget ?? 130_000_000, year: Number(currentEnd.slice(0, 4)), newSlice: (cfg as { newBusinessGoal?: number }).newBusinessGoal ?? (priorNewTotal || 0.05 * (cfg.annualTarget ?? 130_000_000)), newPhasing, newDefaultSlice: priorNewTotal || undefined } });
+      const td = topDownAllocate({ defs, planOf, days: allClinicDays, identity, rates: clinicMeta.map(m => ({ clinic: m.clinic, rev: m.rev, ord: m.ord })), companyDaily: daily, target: { annual: cfg.annualTarget ?? DEFAULT_ANNUAL_TARGET, year: Number(currentEnd.slice(0, 4)), newSlice: (cfg as { newBusinessGoal?: number }).newBusinessGoal ?? (priorNewTotal || 0.05 * (cfg.annualTarget ?? DEFAULT_ANNUAL_TARGET)), newPhasing, newDefaultSlice: priorNewTotal || undefined, weights: goalWeights(new Map((await pGoalLy).map(r => [dateOf(r, "order_date"), num(r, "rev")] as const)), goalYear) } });
       const leadPeriodBaseline = td.lead;
       const salesPeriodBaseline = td.sales;
       // Clinic expectations are no longer scaled to reps: every clinic's goal is its baseline x the period goal factor (baseline.ts).
@@ -4068,6 +4237,10 @@ export const refreshSnapshot = internalAction({
         ...chunk(clinicMeta, 500).map(
           rows => () =>
             ctx.runMutation(internal.ingest.putClinicMeta, { rows, gen }),
+        ),
+        ...chunk(cohortHistory, 500).map(
+          rows => () =>
+            ctx.runMutation(internal.ingest.putCohortHistory, { rows, gen }),
         ),
         ...chunk(newClinicOrderSeq, 500).map(
           rows => () =>
@@ -4192,7 +4365,7 @@ export const refreshSnapshot = internalAction({
             reqEnd: asOf,
             requestAt,
             baseRevAll: clinicMeta.reduce((t, m) => t + m.baseRev, 0),
-            baseOrdersAll: clinicMeta.reduce((t, m) => t + m.baseOrders, 0),
+            baseOrdersAll: clinicMeta.reduce((t, m) => t + m.baseOrders, 0), baselineCounts: baseDayInfo.counts, baselineWeights: Object.entries(baseDayInfo.weight).filter(([, w]) => w !== 1).map(([d, w]) => ({ d, w })),
           },
         );
         // A completed window is protected by config.gen; stale/reset windows
@@ -4233,7 +4406,7 @@ export const refreshSnapshot = internalAction({
         gen,
         genSeq: gen,
         baseRevAll: clinicMeta.reduce((t, m) => t + m.baseRev, 0),
-        baseOrdersAll: clinicMeta.reduce((t, m) => t + m.baseOrders, 0),
+        baseOrdersAll: clinicMeta.reduce((t, m) => t + m.baseOrders, 0), baselineCounts: baseDayInfo.counts, baselineWeights: Object.entries(baseDayInfo.weight).filter(([, w]) => w !== 1).map(([d, w]) => ({ d, w })),
       });
       try {
         await ctx.runMutation(internal.insights.generateFromRefresh, {
