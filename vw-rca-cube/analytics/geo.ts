@@ -1,12 +1,18 @@
 import { newGoalFor, targetScale } from "./baseline";
 import { DEFAULT_ANNUAL_TARGET } from "./targets";
-import { loadCfg } from "./config";
+import { loadCfg, viewerCfgKey } from "./config";
 import { calibrate } from "./lifecycle";
 import { v } from "convex/values";
 import { drill } from "./clinics";
 import { geoKeyOf } from "./geoKey";
-import { gatedQuery, scopedQuery } from "./gated";
+import { gatedQuery, scopedAction, scopedQuery } from "./gated";
 import { repsVolume } from "./repView";
+import { internal } from "./_generated/api";
+import { internalQuery } from "./_generated/server";
+import { periodRange } from "./families";
+import { ordersRows } from "./cube";
+import { familyOf, num, splitFamilies, TABLE } from "./powerbi";
+import { foldMix, type StateMix } from "./stateMix";
 
 export { geoKeyOf };
 
@@ -16,6 +22,9 @@ export { geoKeyOf };
  * clinics in it. Everything is derived from the clinic rows, so the map, the
  * RSM table and the clinic list below always agree with each other.
  */
+
+/** One cohort's slice of a state (or of one rep inside a state): the clinic-level sums, so any cohort can be re-added client-side. */
+export type CohortSlice = { clinics: number; actual: number; expected: number; baseline: number };
 
 export type GeoRow = {
   /** "us:CA" for a US state, "c:DE" for a country. */
@@ -38,6 +47,8 @@ export type GeoRow = {
   projectedClose: number;
   target: number;
   neededRemaining: number;
+  /** Clinic-level sums by cohort (churned | new | retained_top20 | retained_rest | reactivated). */
+  cohorts: Record<string, CohortSlice>;
   rsms: Array<{
     name: string;
     delta: number;
@@ -47,6 +58,7 @@ export type GeoRow = {
     projectedClose: number;
     target: number;
     neededRemaining: number;
+    cohorts: Record<string, CohortSlice>;
   }>;
 };
 
@@ -111,8 +123,16 @@ export const geoSummary = scopedQuery({
           actual: number;
           ytdRevenue: number;
           fwdRevenue: number;
+          cohorts: Record<string, CohortSlice>;
         }
       >;
+    };
+    const bump = (m: Record<string, CohortSlice>, cohort: string, r: { actual: number; expected: number; baseline: number }) => {
+      const c = (m[cohort] ??= { clinics: 0, actual: 0, expected: 0, baseline: 0 });
+      c.clinics += 1;
+      c.actual += r.actual;
+      c.expected += r.expected;
+      c.baseline += r.baseline;
     };
     const byGeo = new Map<string, Acc>();
     for (const r of res.rows) {
@@ -135,6 +155,7 @@ export const geoSummary = scopedQuery({
           target: 0,
           neededRemaining: 0,
           fwdRevenue: 0,
+          cohorts: {},
           rsms: [],
           reps: new Map(),
         };
@@ -149,13 +170,16 @@ export const geoSummary = scopedQuery({
       row.clinics += 1;
       row.ytdRevenue += ytd;
       row.fwdRevenue += fwd;
+      bump(row.cohorts, r.cohort, r);
       const rep = row.reps.get(r.sales) ?? {
         delta: 0,
         clinics: 0,
         actual: 0,
         ytdRevenue: 0,
         fwdRevenue: 0,
+        cohorts: {},
       };
+      bump(rep.cohorts, r.cohort, r);
       rep.delta += r.delta;
       rep.actual += r.actual;
       rep.clinics += 1;
@@ -471,3 +495,54 @@ export const scopeTotals = scopedQuery({
   },
 });
 
+
+/**
+ * Which clinics sit in which state and cohort for a period, plus the period's dates. The Cube side of the state mix needs
+ * them to put each order's clinic into a state and a cohort without a second pass over the clinic table.
+ */
+export const stateMixMeta = internalQuery({
+  args: { periodId: v.string(), teamLead: v.optional(v.string()), sales: v.optional(v.string()) },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<
+    | { ready: false }
+    | { ready: true; start: string; end: string; clinics: Array<{ clinic: string; state: string; cohort: string }> }
+  > => {
+    const res = await drill(ctx, { periodId: args.periodId, lens: "total", unlimited: true, teamLead: args.teamLead, sales: args.sales });
+    const cfg = await loadCfg(ctx);
+    if (!res.ready || !cfg) return { ready: false };
+    const { start, end } = periodRange(args.periodId, cfg.currentStart, cfg.currentEnd);
+    const clinics: Array<{ clinic: string; state: string; cohort: string }> = [];
+    for (const r of res.rows) {
+      const g = geoKeyOf(r);
+      if (g.kind === "state") clinics.push({ clinic: r.clinic, state: g.code, cohort: r.cohort });
+    }
+    return { ready: true, start, end, clinics };
+  },
+});
+
+/**
+ * Orders by state, cohort and product family for the Zoomers and the Baseline tests (the Overview map's hover). One Cube
+ * pull by clinic and order family for the period, folded through the clinic map; cached until the next refresh.
+ */
+export const stateMixAction = scopedAction({
+  args: { periodId: v.string(), teamLead: v.optional(v.string()), sales: v.optional(v.string()) },
+  handler: async (ctx, args): Promise<{ ready: boolean; mix: StateMix }> => {
+    const key = (viewerCfgKey(ctx) ?? "") + `statemix1|${args.periodId}|${args.teamLead ?? ""}|${args.sales ?? ""}`;
+    const hit: string | null = await ctx.runQuery(internal.ingest.getCache, { key });
+    if (hit) return JSON.parse(hit);
+    const meta = await ctx.runQuery(internal.geo.stateMixMeta, args);
+    if (!meta.ready) return { ready: false, mix: {} };
+    const rows = await ordersRows({ by: ["clinic_id"], family: true, start: meta.start, end: meta.end, m: { ord: "orders" } });
+    const clinics = new Map(meta.clinics.map(c => [c.clinic, { state: c.state, cohort: c.cohort }]));
+    const mix = foldMix(
+      rows.map(r => ({ clinic: String(r[`${TABLE}[clinic_id]`] ?? ""), family: familyOf(r), orders: num(r, "ord") })),
+      clinics,
+      splitFamilies,
+    );
+    const result = { ready: true, mix };
+    await ctx.runMutation(internal.ingest.putCache, { key, payload: JSON.stringify(result) });
+    return result;
+  },
+});
