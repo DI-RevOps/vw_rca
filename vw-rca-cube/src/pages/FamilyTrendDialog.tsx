@@ -26,7 +26,9 @@ const WITH_STYLE = [
  * and one weekly / monthly chart with the launch and relaunch dates marked. The by-version bars and the method sit in Details.
  * It does not follow the period tabs.
  */
-export function TrendDialog({ family, teamLead, sales, onClose, ver }: { family: string; teamLead?: string; sales?: string; onClose: () => void; ver: ReturnType<typeof useVersions> }) {
+export function TrendDialog({ family, teamLead, sales, onClose, ver, coupon }: { family: string; teamLead?: string; sales?: string; onClose: () => void; ver: ReturnType<typeof useVersions>;
+  /** Coupon orders of this family in the period selected on the page (src/lib/coupon.ts); the chart itself does not follow the period tabs. */
+  coupon?: { text: string; label: string } | null }) {
   const versions: VersionBase | undefined = ver.byFamily.get(family);
   const run = useRcaAction(api.familyTrend.familyTrend);
   const [data, setData] = useState<TrendData | null>(null);
@@ -100,6 +102,7 @@ export function TrendDialog({ family, teamLead, sales, onClose, ver }: { family:
           <StatusPill family={family} v={ver} />
         </div>
         {sentence ? <div className="fv-sentence">{sentence}</div> : null}
+        {coupon ? <div className="fv-coupon" title="Orders of this family placed with a coupon in the period selected on the page">Coupon orders · {coupon.label}: <b>{coupon.text}</b></div> : null}
         {withTop.length ? (
           <div className="fv-with" role="group" aria-label="Zoomers most often on the same orders">
             <span className="fv-with-k">Ordered with</span>

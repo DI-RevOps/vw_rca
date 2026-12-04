@@ -2686,7 +2686,7 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
             </>
           ) : null}
           {scoped && ver.byFamily.get(family) ? <VersionPanel b={ver.byFamily.get(family)!} /> : null}
-          {trendFam ? <TrendDialog family={trendFam} sales={sales} ver={ver} onClose={() => setTrendFam(null)} /> : null}
+          {trendFam ? <TrendDialog family={trendFam} sales={sales} ver={ver} onClose={() => setTrendFam(null)} coupon={(() => { const f = famCards.find(x => x.family === trendFam); const c = f ? couponRead(f.couponOrders, f.orders) : null; return c ? { text: c.text, label: periodLabel } : null; })()} /> : null}
         </>
       ) : null}
       <div className="rv-tenure">
@@ -5631,7 +5631,7 @@ export type ExecScorecard = {
   /** Share of ordering clinics that ordered 2+ times. */
   repeat: { rate: number | null; n: number; of: number } | null;
   /** Product families for the window, with launch info for new releases. */
-  families: Array<{ family: string; orders: number; expectedOrders: number; baselineOrders: number; isNew: boolean; daysLive?: number; relaunch?: boolean; start?: string }>;
+  families: Array<{ family: string; orders: number; couponOrders?: number; expectedOrders: number; baselineOrders: number; isNew: boolean; daysLive?: number; relaunch?: boolean; start?: string }>;
   /** Days of the book and the overall AOV against the goal's and the baseline's, whichever family the dials follow. */
   days: number;
   aov: { cur: number | null; goal: number; base: number | null };
@@ -5743,7 +5743,7 @@ export function useExecScorecard(sales: string, periodId: string | undefined, fa
     const viewRows = rows.map(r => ({ ...r, cells: r.cells.map(viewCell) }));
     const families = ((fams?.all ?? []) as Fam[])
       .filter(f => f.family !== "Unmapped" && f.family !== NON_ZOOMER)
-      .map(f => ({ family: f.family, orders: f.orders, expectedOrders: f.expectedOrders, baselineOrders: f.baselineOrders ?? 0, isNew: launchOf.get(f.family)?.isNew === true, daysLive: launchOf.get(f.family)?.daysLive, relaunch: launchOf.get(f.family)?.relaunch === true, start: launchOf.get(f.family)?.firstOrder }));
+      .map(f => ({ family: f.family, orders: f.orders, couponOrders: f.couponOrders, expectedOrders: f.expectedOrders, baselineOrders: f.baselineOrders ?? 0, isNew: launchOf.get(f.family)?.isNew === true, daysLive: launchOf.get(f.family)?.daysLive, relaunch: launchOf.get(f.family)?.relaunch === true, start: launchOf.get(f.family)?.firstOrder }));
     return {
       ready: true as const,
       rows: viewRows,
