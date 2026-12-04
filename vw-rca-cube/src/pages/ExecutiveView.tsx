@@ -926,7 +926,7 @@ export function ExecutiveView({
                 );
               });
             })()}
-            {trendFam ? <TrendDialog family={trendFam} teamLead={teamLead} ver={ver} onClose={() => setTrendFam(null)} coupon={(() => { const f = sc.families.find(x => x.family === trendFam); const c = f ? couponRead(f.couponOrders, f.orders) : null; return c ? { text: c.text, label: p.label } : null; })()} /> : null}
+            {trendFam ? <TrendDialog family={trendFam} teamLead={teamLead} ver={ver} onClose={() => setTrendFam(null)} period={p.kind === "all" ? null : { start: p.start, end: p.end, label: p.label }} coupon={(() => { const f = sc.families.find(x => x.family === trendFam); const c = f ? couponRead(f.couponOrders, f.orders) : null; return c && c.share !== null ? { share: c.share, detail: `${c.text} in ${p.label}` } : null; })()} /> : null}
             {sc.families.some(x => x.isNew) ? (
               <>
                 <div className="ev-secsub" style={{ margin: "14px 0 8px" }}>New &amp; relaunched: launched or relaunched in the last 60 days (official dates), so no fair baseline yet, no goal or colour. Open the chart for the trend by version.</div>

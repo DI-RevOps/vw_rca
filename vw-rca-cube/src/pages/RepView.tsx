@@ -13,6 +13,7 @@ import { LaunchTracker } from "./LaunchTracker";
 import { useVersions, VersionPanel, versionBadge } from "./FamilyVersions";
 import { TrendDialog } from "./FamilyTrendDialog";
 import { couponRead, pct as couponPct } from "@/lib/coupon";
+import { periodRange } from "@/lib/trendPeriod";
 import { LineChart as LineChartIcon } from "lucide-react";
 import { useMutation, useQuery } from "convex/react";
 import { useRcaQuery, useRcaAction } from "@/lib/rca";
@@ -2686,7 +2687,7 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
             </>
           ) : null}
           {scoped && ver.byFamily.get(family) ? <VersionPanel b={ver.byFamily.get(family)!} /> : null}
-          {trendFam ? <TrendDialog family={trendFam} sales={sales} ver={ver} onClose={() => setTrendFam(null)} coupon={(() => { const f = famCards.find(x => x.family === trendFam); const c = f ? couponRead(f.couponOrders, f.orders) : null; return c ? { text: c.text, label: periodLabel } : null; })()} /> : null}
+          {trendFam ? <TrendDialog family={trendFam} sales={sales} ver={ver} onClose={() => setTrendFam(null)} period={(() => { const r = periodRange(periodId); return r ? { ...r, label: periodLabel } : null; })()} coupon={(() => { const f = famCards.find(x => x.family === trendFam); const c = f ? couponRead(f.couponOrders, f.orders) : null; return c && c.share !== null ? { share: c.share, detail: `${c.text} in ${periodLabel}` } : null; })()} /> : null}
         </>
       ) : null}
       <div className="rv-tenure">
