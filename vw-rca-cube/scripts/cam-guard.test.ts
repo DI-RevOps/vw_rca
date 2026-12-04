@@ -195,3 +195,18 @@ test("a ticket raised by a CAM is stamped with the CAM's name, and the browser c
   assert.equal("asCam" in none.args, false);
   denied("feed:raiseQuestion", { question: "q", sales: "Zed" });
 });
+
+test("the rep view's family panels: launch and version summaries need no rep; trend and cohort movement need one of the CAM's reps", () => {
+  // Company-wide family totals, no rows about clinics or people.
+  for (const name of ["launchTracker:summary", "productVersions:summary"]) {
+    ok(name, {});
+    denied(name, { teamLead: "Lee" });
+  }
+  for (const name of ["familyTrend:familyTrend", "cohortFlow:summary", "cohortFlow:clinics", "growth:lapsedFor", "growth:repInputs"]) {
+    assert.equal(ok(name, { sales: "Ann" }).args.sales, "Ann");
+    denied(name, {}); // no rep: would be the whole company
+    denied(name, { sales: "Zed" });
+    denied(name, { sales: "team:*" });
+    denied(name, { sales: "Ann", teamLead: "Lee" });
+  }
+});

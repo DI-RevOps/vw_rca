@@ -2,9 +2,9 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { viewerCfgKey } from "./config";
 import { eq, O, ordersRows } from "./cube";
-import { gatedAction } from "./gated";
+import { scopedAction } from "./gated";
 import { dateOf, num, splitFamilies } from "./powerbi";
-import { isCompanyLead } from "./scope";
+import { isCompanyLead, isTeamScope, teamOf } from "./scope";
 
 /**
  * Weekly and monthly trend of every product family, from the first day of the current year to today. It is independent of the
@@ -105,21 +105,34 @@ export function buildTrend(
   return { start, end, weeks, months, series, withTop };
 }
 
-/** The trend for one team lead ("" = company), read from the drill cache or built from Cube. Also called by the engine's pre-warm. */
-export async function trendFor(ctx: any, teamLead?: string): Promise<FamilyTrend> {
+/**
+ * The trend for one team lead ("" = company) or, with `sales`, one rep's book (a name, or "team:<lead>" for a whole team), read
+ * from the drill cache or built from Cube. Also called by the engine's pre-warm.
+ */
+export async function trendFor(ctx: any, teamLead?: string, sales?: string): Promise<FamilyTrend> {
     const end = day(Date.now());
     const start = `${end.slice(0, 4)}-01-01`;
-    const lead = teamLead && !isCompanyLead(teamLead) ? teamLead : "";
-    const key = (viewerCfgKey(ctx) ?? "") + `ftrend2|${end}|${lead}`;
+    // A team scope in `sales` is the same as a team lead; a plain name is one rep's clinics.
+    const scopeLead = sales && isTeamScope(sales) ? teamOf(sales) : teamLead;
+    const rep = sales && !isTeamScope(sales) ? sales : "";
+    const lead = scopeLead && !isCompanyLead(scopeLead) ? scopeLead : "";
+    const key = (viewerCfgKey(ctx) ?? "") + `ftrend2|${end}|${lead}${rep ? `|rep:${rep}` : ""}`;
     const hit: string | null = await ctx.runQuery(internal.ingest.getCache, { key });
     if (hit) return JSON.parse(hit);
+    const filters: any[] = lead ? [eq(`${O}.team_lead`, lead)] : [];
+    if (rep) {
+      const { clinics } = await ctx.runQuery(internal.families.context, { cfgKey: viewerCfgKey(ctx), periodId: "all" });
+      const ids = (clinics as Array<{ clinic: string; sales: string }>).filter(c => c.sales === rep && /^\d+$/.test(c.clinic)).map(c => c.clinic);
+      if (!ids.length) return buildTrend([], start, end);
+      filters.push(eq(`${O}.clinic_id`, ...ids));
+    }
     const rows = await ordersRows({
       family: true,
       day: true,
       m: { ord: "orders", rev: "revenue" },
       start,
       end,
-      filters: lead ? [eq(`${O}.team_lead`, lead)] : [],
+      filters,
     });
     const data = rows.map(r => ({
       d: dateOf(r, "order_date"),
@@ -132,7 +145,8 @@ export async function trendFor(ctx: any, teamLead?: string): Promise<FamilyTrend
     return result;
 }
 
-export const familyTrend = gatedAction({
-  args: { teamLead: v.optional(v.string()) },
-  handler: async (ctx, args): Promise<FamilyTrend> => trendFor(ctx, args.teamLead),
+/** Team and manager logins pass any scope; a rep login is pinned to its own name (gated.ts), so a rep only ever sees its own book. */
+export const familyTrend = scopedAction({
+  args: { teamLead: v.optional(v.string()), sales: v.optional(v.string()) },
+  handler: async (ctx, args): Promise<FamilyTrend> => trendFor(ctx, args.teamLead, args.sales),
 });
