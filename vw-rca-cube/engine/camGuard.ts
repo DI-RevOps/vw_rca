@@ -110,6 +110,18 @@ export const CAM_RULES: Record<string, Rule> = {
   // Harmless app-wide settings the rep view reads on load.
   "config:get": {},
   "familyLaunch:launches": {},
+  // Product-family panels the rep view added in Nov-Dec 2026. The launch tracker and version summary hold company-wide family
+  // totals only (no clinic, provider or rep rows), like familyLaunch:launches above, so they take no rep. Without these the page
+  // crashed for a CAM ("Not available for account manager logins (launchTracker:summary)").
+  "launchTracker:summary": {},
+  "productVersions:summary": {},
+  // The family trend chart and Cohort movement are cut to one rep's book by `sales`, like the rest of the rep view.
+  "familyTrend:familyTrend": BOOK,
+  "cohortFlow:summary": BOOK,
+  "cohortFlow:clinics": BOOK,
+  // Committed Growth opportunities sized for one rep's book (company lists cut to that rep's clinics on the engine).
+  "growth:lapsedFor": BOOK,
+  "growth:repInputs": BOOK,
 };
 
 const isText = (x: unknown): x is string => typeof x === "string" && x.length > 0;
