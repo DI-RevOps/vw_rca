@@ -956,6 +956,8 @@ export const clinicDetail = scopedQuery({
       bundleShare: r.bundleShare,
       baseBundleShare: r.baseBundleShare,
       bundleOrders: r.bundleOrders,
+      // Coupon orders in the window (2026-12): null when the snapshot has no coupon data.
+      couponOrders: r.couponOrders ?? null,
       volume: r.volume,
       aovEffect: r.aovEffect,
       newGroups: r.newGroups,

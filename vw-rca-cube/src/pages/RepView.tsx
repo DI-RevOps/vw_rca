@@ -12,6 +12,7 @@ import { CohortFlow } from "./CohortFlow";
 import { LaunchTracker } from "./LaunchTracker";
 import { useVersions, VersionPanel, versionBadge } from "./FamilyVersions";
 import { TrendDialog } from "./FamilyTrendDialog";
+import { couponRead, pct as couponPct } from "@/lib/coupon";
 import { LineChart as LineChartIcon } from "lucide-react";
 import { useMutation, useQuery } from "convex/react";
 import { useRcaQuery, useRcaAction } from "@/lib/rca";
@@ -1978,6 +1979,8 @@ type Fam = {
   baselineOrders?: number;
   delta: number;
   orderDelta: number;
+  /** Orders placed with a coupon in the window (analytics/leadFamilies.ts); absent when the snapshot has no coupon data. */
+  couponOrders?: number;
 };
 
 /** Family scope for the whole scorecard (Shyam, 2026-10-16): when a family card is picked, the pillars that
@@ -2647,6 +2650,10 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
                   {chartBtn(f.family)}
                   <b>{f.orders.toFixed(0)} orders</b>
                   <em>{f.expectedOrders.toFixed(0)} exp · {g === null ? "—" : SP(g)} vs exp</em>
+                  {(() => {
+                    const c = couponRead(f.couponOrders, f.orders);
+                    return c && c.share ? <em className="rv-fam-coupon" title={`${c.text} orders in ${periodLabel} used a coupon`}>Coupon {couponPct(c.share)}</em> : null;
+                  })()}
                   {versionBadge(ver.byFamily.get(f.family), ver.asOf) ? <em className="fv-badge">{versionBadge(ver.byFamily.get(f.family), ver.asOf)}</em> : null}
                 </button>
               );
@@ -2667,6 +2674,10 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
                       {chartBtn(f.family)}
                       <b>{f.orders.toFixed(0)} orders</b>
                       <em>{l?.relaunch ? "relaunched" : "launched"} {l?.firstOrder} · {l?.daysLive}d live</em>
+                      {(() => {
+                        const c = couponRead(f.couponOrders, f.orders);
+                        return c && c.share ? <em className="rv-fam-coupon" title={`${c.text} orders in ${periodLabel} used a coupon`}>Coupon {couponPct(c.share)}</em> : null;
+                      })()}
                       {versionBadge(ver.byFamily.get(f.family), ver.asOf) ? <em className="fv-badge">{versionBadge(ver.byFamily.get(f.family), ver.asOf)}</em> : null}
                     </button>
                   );
@@ -3007,6 +3018,15 @@ function ClinicCardBody({ detail, periodId, winLabel }: { detail: Book; periodId
         <div><span>Last order</span><b>{fmtD(detail.lastOrderAllTime) || "—"} {detail.daysSinceLast !== null ? `(${detail.daysSinceLast}d ago)` : ""}</b></div>
         <div><span>Last touch</span><b>{fmtD(detail.lastTouchDate) || "no touch on record"} {detail.daysSinceTouch !== null ? `(${detail.daysSinceTouch}d ago)` : ""}</b></div>
         <div><span>Orders · {winLabel ?? "this window"}</span><b>{detail.windowOrders}</b></div>
+        {(() => {
+          // Coupon orders in the same window (src/lib/coupon.ts); hidden when the snapshot has no coupon data or no orders.
+          const c = couponRead(detail.couponOrders, detail.windowOrders);
+          return c ? (
+            <div title="Orders in this window placed with a coupon, and their share of the clinic's orders">
+              <span>Coupon orders · {winLabel ?? "this window"}</span><b>{c.text}</b>
+            </div>
+          ) : null;
+        })()}
         <ClinicalRows clinic={detail.clinic} />
       </div>
       {detail.fallback ? (
