@@ -59,3 +59,21 @@ test("ordered with: the top 2 other Zoomers on the same orders, counted once per
   // Each pair's weekly series adds up to its total.
   for (const f of Object.values(t.withTop).flat()) assert.equal(f.wOrd.reduce((a, b) => a + b, 0), f.orders);
 });
+
+test("a per-day series rides along, so the page can draw any selected period", () => {
+  const t = buildTrend(
+    [
+      { d: "2026-01-06", family: "Gut Zoomer, Hormone Zoomer", ord: 2, rev: 0 },
+      { d: "2026-01-07", family: "Gut Zoomer", ord: 1, rev: 0 },
+    ],
+    "2026-01-01",
+    "2026-01-20",
+  );
+  assert.equal(t.days.length, 20);
+  assert.equal(t.days[0], "2026-01-01");
+  assert.equal(t.days[19], "2026-01-20");
+  assert.equal(t.series["Gut Zoomer"].dOrd[5], 2);
+  assert.equal(t.series["Gut Zoomer"].dOrd[6], 1);
+  assert.equal(t.series["Gut Zoomer"].dOrd.reduce((a, b) => a + b, 0), t.series["Gut Zoomer"].wOrd.reduce((a, b) => a + b, 0));
+  assert.equal(t.withTop["Gut Zoomer"][0].dOrd[5], 2);
+});

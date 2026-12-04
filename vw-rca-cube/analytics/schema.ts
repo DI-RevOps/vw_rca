@@ -232,6 +232,8 @@ const schema = defineSchema({
     orders: v.number(),
     bundleRevenue: v.number(),
     bundleOrders: v.number(),
+    // Orders placed with a coupon (2026-12); absent when the Cube had no coupon_orders measure at build time.
+    couponOrders: v.optional(v.number()),
     // Sum of daily distinct patients (absent before the traffic KPI).
     patients: v.optional(v.number()),
     expectedRevenue: v.optional(v.number()),
@@ -362,7 +364,7 @@ const schema = defineSchema({
     scope: v.string(), // all | bundle | nonbundle
     family: v.string(),
     days: v.array(
-      v.object({ d: v.string(), rev: v.number(), ord: v.number() }),
+      v.object({ d: v.string(), rev: v.number(), ord: v.number(), cord: v.optional(v.number()) }),
     ),
     rates: v.array(v.number()),
     ordRates: v.array(v.number()),
@@ -383,7 +385,7 @@ const schema = defineSchema({
     scope: v.string(), // all | bundle | nonbundle
     family: v.string(),
     days: v.array(
-      v.object({ d: v.string(), rev: v.number(), ord: v.number() }),
+      v.object({ d: v.string(), rev: v.number(), ord: v.number(), cord: v.optional(v.number()) }),
     ),
     rates: v.array(v.number()),
     ordRates: v.array(v.number()),

@@ -51,6 +51,7 @@ cubes:
       - { name: clinic_last_order_date, sql: "TIMESTAMP(clinic_last_order_date)", type: time }
       - { name: median_days_between_orders, sql: median_days_between_orders, type: number }
       - { name: buying_rhythm_ratio, sql: buying_rhythm_ratio, type: number }
+      # NOTE: is_coupon_used is INT64 0/1 in BigQuery, not BOOL. Left as is (the shared Cube may have other users); count it with coupon_orders.
       - { name: is_coupon_used, sql: is_coupon_used, type: boolean }
       # --- added for vw-rca ---
       # Gut Zoomer growth lists, lists 2 and 6 (2026-11): clinic-level counts of new patients and of patients due a follow-up need to tell
@@ -98,6 +99,11 @@ cubes:
       - name: deductions
         type: sum
         sql: order_deductions
+      # Orders placed with a coupon (2026-12, rep view clinic card and family cards). type: count so the rollups can re-add it,
+      # like bundle_orders. About 1-2% of orders (BigQuery, Jul-Dec 2026).
+      - name: coupon_orders
+        type: count
+        filters: [{ sql: "{CUBE}.is_coupon_used = 1" }]
     pre_aggregations:
       # Refresh (2026-11-06): every partition, all history, once a day at 12:00 UTC (an hour before the engine's
       # 13:00 UTC rebuild). Was hourly for the last 7 days only, so older months kept orders BigQuery later removed
@@ -117,7 +123,7 @@ cubes:
       # pull). Needs orders/va_orders/bundle_orders to be additive (type: count).
       - name: rca_daily
         measures: [orders, revenue, va_orders, va_revenue, bundle_orders, bundle_revenue,
-                   discount, deductions, first_order, last_order, first_signup]
+                   discount, deductions, first_order, last_order, first_signup, coupon_orders]
         dimensions: [clinic_id, practice_name, sales_id, team_lead, state, country,
                      charge_method, product_family, is_bundle, header_bundle_blank,
                      sample_test_type_v2]
@@ -128,14 +134,14 @@ cubes:
       # `patients` is count_distinct (not additive), so Cube only serves it
       # from a rollup whose dimensions exactly match the query. One per shape:
       - name: rca_clinic_patients_day   # clinicQuery(): by clinic_id, day
-        measures: [orders, revenue, patients, bundle_orders, bundle_revenue]
+        measures: [orders, revenue, patients, bundle_orders, bundle_revenue, coupon_orders]
         dimensions: [clinic_id]
         time_dimension: order_date
         granularity: day
         partition_granularity: month
         refresh_key: { every: "0 12 * * *", timezone: UTC, incremental: true, update_window: 4000 day }
       - name: rca_total_patients_day    # pDaily: no dims, day
-        measures: [orders, revenue, patients, bundle_orders, bundle_revenue]
+        measures: [orders, revenue, patients, bundle_orders, bundle_revenue, coupon_orders]
         time_dimension: order_date
         granularity: day
         partition_granularity: month

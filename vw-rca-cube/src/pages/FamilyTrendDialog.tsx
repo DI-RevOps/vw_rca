@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { useRcaAction } from "@/lib/rca";
 import { pw } from "./gatePw";
 import { familyMarkers, KeyFacts, weeklyFacts, StatusPill, statusSentence, useVersions, VersionPanel, type VersionBase } from "./FamilyVersions";
+import { bucketsOf, clipRange, grainsFor, sumInto, type Grain } from "@/lib/trendPeriod";
+import { pct as couponPct } from "@/lib/coupon";
 import "./exec.css";
 
 const BAD = "var(--vw-error)";
@@ -11,8 +13,8 @@ const shortDate = (s: string) =>
   new Date(`${s}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
 type Bucket = { k: string; start: string; end: string; partial: boolean };
-type OrderedWith = { family: string; orders: number; share: number; wOrd: number[]; mOrd: number[] };
-type TrendData = { start: string; end: string; weeks: Bucket[]; months: Bucket[]; series: Record<string, { wOrd: number[]; wRev: number[]; mOrd: number[]; mRev: number[] }>; withTop?: Record<string, OrderedWith[]> };
+type OrderedWith = { family: string; orders: number; share: number; wOrd: number[]; mOrd: number[]; dOrd?: number[] };
+type TrendData = { start: string; end: string; weeks: Bucket[]; months: Bucket[]; days?: string[]; series: Record<string, { wOrd: number[]; wRev: number[]; mOrd: number[]; mRev: number[]; dOrd?: number[] }>; withTop?: Record<string, OrderedWith[]> };
 
 /** The family's own line, then the "ordered with" lines in chip order: colour, dash and legend together, so colour is never the only cue. */
 const WITH_STYLE = [
@@ -21,17 +23,23 @@ const WITH_STYLE = [
 ];
 
 /**
- * One product family since the first of the year, for leadership: a bold headline (orders, last full week or month), the status
- * pill with one sentence, the two Zoomers most often on the same orders (each chip adds its "ordered together" line to the chart),
- * and one weekly / monthly chart with the launch and relaunch dates marked. The by-version bars and the method sit in Details.
- * It does not follow the period tabs.
+ * One product family, for leadership: a bold headline (orders and the coupon share), the status pill with one sentence, the two
+ * Zoomers most often on the same orders (each chip adds its "ordered together" line to the chart), and one chart with the launch and
+ * relaunch dates marked. The by-version bars and the method sit in Details.
+ *
+ * With `period` (the period selected on the page) the orders, the coupon share and the chart are that period: day by day or week by
+ * week for a short one, week by week or month by month for a long one. Without it, the year so far, weekly or monthly.
  */
-export function TrendDialog({ family, teamLead, sales, onClose, ver }: { family: string; teamLead?: string; sales?: string; onClose: () => void; ver: ReturnType<typeof useVersions> }) {
+export function TrendDialog({ family, teamLead, sales, onClose, ver, period, coupon }: { family: string; teamLead?: string; sales?: string; onClose: () => void; ver: ReturnType<typeof useVersions>;
+  /** The period selected on the page (its first and last day, and its name); null / absent = the year so far. */
+  period?: { start: string; end: string; label: string } | null;
+  /** Coupon orders of this family in that period (src/lib/coupon.ts): share 0..1 and "N of M (x%)". */
+  coupon?: { share: number; detail: string } | null }) {
   const versions: VersionBase | undefined = ver.byFamily.get(family);
   const run = useRcaAction(api.familyTrend.familyTrend);
   const [data, setData] = useState<TrendData | null>(null);
   const [err, setErr] = useState("");
-  const [grain, setGrain] = useState<"week" | "month">("week");
+  const [grainPick, setGrainPick] = useState<Grain | null>(null);
   const [shown, setShown] = useState<string[]>([]);
   useEffect(() => {
     let live = true;
@@ -42,6 +50,7 @@ export function TrendDialog({ family, teamLead, sales, onClose, ver }: { family:
       .catch(e => live && setErr(String(e).slice(0, 160)));
     return () => { live = false; };
   }, [run, teamLead, sales]);
+  useEffect(() => setGrainPick(null), [period?.start, period?.end]);
   useEffect(() => setShown([]), [family]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -50,19 +59,36 @@ export function TrendDialog({ family, teamLead, sales, onClose, ver }: { family:
   }, [onClose]);
 
   const s = data?.series[family];
-  const bkAll = data ? (grain === "week" ? data.weeks : data.months) : [];
-  const ysAll = s ? (grain === "week" ? s.wOrd : s.mOrd) : [];
-  // The chart starts where the family started: its official launch date for a new product, else its first week or month with orders.
+  // The period the data covers (a week or month still running ends today); null = the year so far.
+  const range = useMemo(() => (period && data ? clipRange(period, data.start, data.end) : null), [period, data]);
+  const inPeriod = !!(period && range && data?.days && s?.dOrd);
+  const span = range ? Math.round((Date.parse(range.end) - Date.parse(range.start)) / 864e5) + 1 : 0;
+  const grains = inPeriod ? grainsFor(span) : { options: ["week", "month"] as Grain[], first: "week" as Grain };
+  const grain: Grain = grainPick && grains.options.includes(grainPick) ? grainPick : grains.first;
+  const withTop = data?.withTop?.[family] ?? [];
+  let bkAll: Bucket[];
+  let ysAll: number[];
+  let withAll: number[][];
+  if (inPeriod && range && data?.days && s?.dOrd) {
+    bkAll = bucketsOf(range.start, range.end, grain, data.end);
+    ysAll = sumInto(data.days, s.dOrd, bkAll);
+    withAll = withTop.map(w => sumInto(data.days!, w.dOrd ?? [], bkAll));
+  } else {
+    bkAll = data ? (grain === "month" ? data.months : data.weeks) : [];
+    ysAll = s ? (grain === "month" ? s.mOrd : s.wOrd) : [];
+    withAll = withTop.map(w => (grain === "month" ? w.mOrd : w.wOrd));
+  }
+  // The year view starts where the family started: its official launch date for a new product, else its first week or month with orders.
+  // A selected period always shows the whole period.
   const launch = ver.byFamily.get(family)?.events.find(e => e.kind === "new")?.start ?? (() => { const l = ver.launches.get(family); return l && !l.relaunch ? l.launch : null; })();
   const firstOrd = ysAll.findIndex(v => v > 0);
   const firstLaunch = launch ? bkAll.reduce((k, b, j) => (b.k <= launch ? j : k), -1) : -1;
-  const i0 = Math.max(0, firstOrd, firstLaunch);
+  const i0 = inPeriod ? 0 : Math.max(0, firstOrd, firstLaunch);
   const bk = bkAll.slice(i0);
   const ys = ysAll.slice(i0);
-  const withTop = data?.withTop?.[family] ?? [];
-  const overlays = withTop.map((w, n) => ({ ...w, ...WITH_STYLE[n], ys: (grain === "week" ? w.wOrd : w.mOrd).slice(i0) })).filter(w => shown.includes(w.family));
-  const total = s ? s.wOrd.reduce((t, n) => t + n, 0) : 0;
-  const lastFull = [...ys.keys()].reverse().find(i => !bk[i]?.partial);
+  const overlays = withTop.map((w, n) => ({ ...w, ...WITH_STYLE[n], ys: withAll[n].slice(i0) })).filter(w => shown.includes(w.family));
+  const total = ysAll.reduce((t, n) => t + n, 0);
+  const periodName = inPeriod && period ? period.label : "this year";
   const sentence = statusSentence(family, ver);
   const marks = familyMarkers(family, ver);
 
@@ -73,7 +99,7 @@ export function TrendDialog({ family, teamLead, sales, onClose, ver }: { family:
   const y = (v: number) => T + (1 - v / max) * (H - T - B);
   // Only complete buckets join a line; a partial one (the first or the current) is drawn as a hollow dot on the end of it.
   const pathOf = (vs: number[]) => vs.map((v, i) => ({ v, i })).filter(({ i }) => !bk[i]?.partial).map(({ v, i }, n) => `${n ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
-  const label = (b: { k: string }) => (grain === "week" ? shortDate(b.k) : new Date(`${b.k}T00:00:00Z`).toLocaleString("en-US", { month: "short", timeZone: "UTC" }));
+  const label = (b: { k: string }) => (grain !== "month" ? shortDate(b.k) : new Date(`${b.k}T00:00:00Z`).toLocaleString("en-US", { month: "short", timeZone: "UTC" }));
   const every = Math.max(1, Math.ceil(bk.length / 10));
   const when = (i: number) => `${grain === "week" ? "Week of " : ""}${shortDate(bk[i].start)}${bk[i].end !== bk[i].start ? ` – ${shortDate(bk[i].end)}` : ""}`;
   /** Where a date falls on the x axis: between the points of its bucket and the next, by how far into the bucket it is. */
@@ -91,12 +117,13 @@ export function TrendDialog({ family, teamLead, sales, onClose, ver }: { family:
         <div className="ev-modal-head">
           <div>
             <div className="ev-sectitle">{family}</div>
-            <div className="ev-secsub" style={{ marginTop: 2 }}>{data ? `${shortDate(launch ?? bk[0]?.start ?? data.start)} – ${shortDate(data.end)}${i0 > 0 ? ", from when it started selling" : ""}` : "Loading"}</div>
+            <div className="ev-secsub" style={{ marginTop: 2 }}>{data ? (inPeriod && range ? `${period!.label} · ${shortDate(range.start)} – ${shortDate(range.end)}` : `${shortDate(launch ?? bk[0]?.start ?? data.start)} – ${shortDate(data.end)}${i0 > 0 ? ", from when it started selling" : ""}`) : "Loading"}</div>
           </div>
           <button type="button" className="ev-modal-x" onClick={onClose} aria-label="Close">×</button>
         </div>
         <div className="fv-headline">
-          <b>{data && s ? `${fmt(total)} orders ${i0 > 0 ? "since it started" : "this year"}${lastFull !== undefined ? ` · ${fmt(ys[lastFull])} last full ${grain}` : ""}` : " "}</b>
+          <b>{data && s ? `${fmt(total)} orders ${inPeriod ? `· ${periodName}` : i0 > 0 ? "since it started" : "this year"}` : " "}</b>
+          {coupon ? <span className="fv-coupon-pct" title={`Orders of this family placed with a coupon: ${coupon.detail}`}><b>{couponPct(coupon.share)}</b> coupon orders</span> : null}
           <StatusPill family={family} v={ver} />
         </div>
         {sentence ? <div className="fv-sentence">{sentence}</div> : null}
@@ -107,8 +134,8 @@ export function TrendDialog({ family, teamLead, sales, onClose, ver }: { family:
               const on = shown.includes(w.family);
               return (
                 <button key={w.family} type="button" className={`fv-chip${on ? " is-on" : ""}`} aria-pressed={on} onClick={() => toggle(w.family)}
-                  title={`${fmt(w.orders)} of ${family}'s ${fmt(total)} orders this year also held ${w.family}. Click to ${on ? "hide" : "show"} them on the chart.`}>
-                  <i style={{ borderTopColor: WITH_STYLE[n].color, borderTopStyle: n ? "dotted" : "dashed" }} />#{n + 1} {w.family} · {Math.round(w.share * 100)}%
+                  title={`${fmt(withAll[n].reduce((t, v) => t + v, 0))} of ${family}'s ${fmt(total)} orders ${inPeriod ? `in ${periodName}` : "this year"} also held ${w.family}. Click to ${on ? "hide" : "show"} them on the chart.`}>
+                  <i style={{ borderTopColor: WITH_STYLE[n].color, borderTopStyle: n ? "dotted" : "dashed" }} />#{n + 1} {w.family} · {Math.round((total ? withAll[n].reduce((t, v) => t + v, 0) / total : 0) * 100)}%
                 </button>
               );
             })}
@@ -116,8 +143,9 @@ export function TrendDialog({ family, teamLead, sales, onClose, ver }: { family:
         ) : null}
         <div className="ev-modal-tools">
           <div className="ev-seg">
-            <button type="button" className={grain === "week" ? "is-on" : ""} onClick={() => setGrain("week")}>Weekly</button>
-            <button type="button" className={grain === "month" ? "is-on" : ""} onClick={() => setGrain("month")}>Monthly</button>
+            {grains.options.map(g => (
+              <button key={g} type="button" className={grain === g ? "is-on" : ""} onClick={() => setGrainPick(g)}>{g === "day" ? "Daily" : g === "week" ? "Weekly" : "Monthly"}</button>
+            ))}
           </div>
           {overlays.length ? (
             <div className="fv-legend" style={{ alignSelf: "center" }}>
@@ -126,8 +154,8 @@ export function TrendDialog({ family, teamLead, sales, onClose, ver }: { family:
             </div>
           ) : null}
         </div>
-        {err ? <div className="ev-note" style={{ color: BAD }}>Could not load the trend: {err}</div> : !data ? <div className="ev-note">Loading the trend…</div> : !s ? <div className="ev-note">No orders for {family} this year.</div> : (
-          <svg viewBox={`0 0 ${W} ${H}`} className="ev-trend" role="img" aria-label={`${family} orders per ${grain}`}>
+        {err ? <div className="ev-note" style={{ color: BAD }}>Could not load the trend: {err}</div> : !data ? <div className="ev-note">Loading the trend…</div> : !s ? <div className="ev-note">No orders for {family} {inPeriod ? `in ${periodName}` : "this year"}.</div> : (
+          <svg viewBox={`0 0 ${W} ${H}`} className="ev-trend" role="img" aria-label={`${family} orders per ${grain}${inPeriod ? ` in ${periodName}` : ""}`}>
             {[0, 0.5, 1].map(f => (
               <g key={f}>
                 <line x1={L} x2={W - R} y1={y(max * f)} y2={y(max * f)} stroke="var(--vw-gray-10)" strokeWidth={1} />

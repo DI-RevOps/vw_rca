@@ -1047,3 +1047,6 @@ button.rv-wp-pil.sel{background:#e0e9ff;box-shadow:inset 3px 0 0 #1d4ed8}
 .rv-plan-sw:focus-visible i { outline: 2px solid #1d4ed8; outline-offset: 2px; }
 .rv-famcard .rv-chartbtn{position:absolute;top:5px;right:5px}
 .rv-famcard > span:first-child{padding-right:26px}
+
+/* Coupon share on a product family card (2026-12, src/lib/coupon.ts): quiet, below the expected-orders line. */
+.rv-famcard em.rv-fam-coupon{display:block;margin-top:2px;color:var(--text-tertiary)}

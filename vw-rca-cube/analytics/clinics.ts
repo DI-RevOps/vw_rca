@@ -113,6 +113,8 @@ export type ClinicRow = {
   bundleDelta: number;
   nonBundleDelta: number;
   bundleOrders: number;
+  /** Orders placed with a coupon in the window (2026-12); absent when the snapshot has no coupon data. */
+  couponOrders?: number;
   /** Share of this clinic's orders in the window that are bundle orders. */
   bundleShare: number;
   /** The same share over the baseline, so the column reads as a change. */
@@ -793,6 +795,7 @@ export async function drill(
       bundleDelta,
       nonBundleDelta,
       bundleOrders,
+      couponOrders: a?.couponOrders,
       bundleShare: orders ? bundleOrders / orders : 0,
       baseBundleShare: expectedOrders ? expBundleOrd / expectedOrders : 0,
       patients,
