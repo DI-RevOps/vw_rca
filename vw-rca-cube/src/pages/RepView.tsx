@@ -11,6 +11,8 @@ import { ScorecardGuide, guideIdFor, guideNav, openGuide } from "./ScorecardGuid
 import { CohortFlow } from "./CohortFlow";
 import { LaunchTracker } from "./LaunchTracker";
 import { useVersions, VersionPanel, versionBadge } from "./FamilyVersions";
+import { TrendDialog } from "./FamilyTrendDialog";
+import { LineChart as LineChartIcon } from "lucide-react";
 import { useMutation, useQuery } from "convex/react";
 import { useRcaQuery, useRcaAction } from "@/lib/rca";
 import React, { Fragment, startTransition, useEffect, useMemo, useState, useRef, useSyncExternalStore } from "react";
@@ -2467,6 +2469,11 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
   const famLaunch = scoped && isNewFam(family) ? launchOf.get(family) : undefined;
   // New versions, relaunches and new tests inside each family (analytics/productVersions.ts).
   const ver = useVersions();
+  // The family trend chart (same dialog as the Overview), scoped to this book.
+  const [trendFam, setTrendFam] = useState<string | null>(null);
+  const chartBtn = (family: string) => (
+    <span role="button" tabIndex={0} className="ev-chartbtn rv-chartbtn" title={`Trend of ${family} over the year`} aria-label={`Show the trend of ${family}`} data-tour="rv-trend-btn" onClick={e => { e.stopPropagation(); setTrendFam(family); }} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); setTrendFam(family); } else e.stopPropagation(); }}><LineChartIcon size={14} /></span>
+  );
   const rows0 = pgFailedRows(scoreRows(b, fams, pg, scoped ? { family, clinics: pgd.data?.clinics ?? null, launch: famLaunch } : undefined, tenureSel, fz), pgd);
   // This year's signups have no baseline (new clinics carry none), so Revenue Retention / NRR / Expansion / At-risk have
   // nothing to compare with; for that cut retention is the share of new clinics still ordering (2026-10-18).
@@ -2637,6 +2644,7 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
               return (
                 <button type="button" key={f.family} data-tour={`rv-fam-${tourSlug(f.family)}`} className={`rv-famcard${f.family === family ? " on" : ""} ${g === null ? "" : g >= 0 ? "good" : g > -0.05 ? "watch" : "bad"}`} onClick={() => setWsFam(f.family)}>
                   <span>{f.family}</span>
+                  {chartBtn(f.family)}
                   <b>{f.orders.toFixed(0)} orders</b>
                   <em>{f.expectedOrders.toFixed(0)} exp · {g === null ? "—" : SP(g)} vs exp</em>
                   {versionBadge(ver.byFamily.get(f.family), ver.asOf) ? <em className="fv-badge">{versionBadge(ver.byFamily.get(f.family), ver.asOf)}</em> : null}
@@ -2656,6 +2664,7 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
                   return (
                     <button type="button" key={f.family} data-tour={`rv-fam-${tourSlug(f.family)}`} className={`rv-famcard new${f.family === family ? " on" : ""}`} onClick={() => setWsFam(f.family)}>
                       <span>{f.family}</span>
+                      {chartBtn(f.family)}
                       <b>{f.orders.toFixed(0)} orders</b>
                       <em>{l?.relaunch ? "relaunched" : "launched"} {l?.firstOrder} · {l?.daysLive}d live</em>
                       {versionBadge(ver.byFamily.get(f.family), ver.asOf) ? <em className="fv-badge">{versionBadge(ver.byFamily.get(f.family), ver.asOf)}</em> : null}
@@ -2666,6 +2675,7 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
             </>
           ) : null}
           {scoped && ver.byFamily.get(family) ? <VersionPanel b={ver.byFamily.get(family)!} /> : null}
+          {trendFam ? <TrendDialog family={trendFam} sales={sales} ver={ver} onClose={() => setTrendFam(null)} /> : null}
         </>
       ) : null}
       <div className="rv-tenure">

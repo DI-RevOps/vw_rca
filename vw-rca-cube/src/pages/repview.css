@@ -544,7 +544,7 @@ i.good { background: var(--vw-success); } i.watch { background: #f0a83c; } i.bad
 .rv-mbar .head{position:absolute;top:-4px;bottom:-4px;width:0;border-left:2px dashed #6bb7e0}
 .rv-mbar .plan{position:absolute;top:-6px;bottom:-6px;width:3px;margin-left:-1px;background:var(--vw-gray-70)}
 .rv-famcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:4px 0 14px}
-.rv-famcard{text-align:left;border:1px solid var(--border-default);border-radius:6px;padding:8px 10px;background:var(--surface-card);cursor:pointer;color:inherit;display:flex;flex-direction:column;gap:2px}
+.rv-famcard{position:relative;text-align:left;border:1px solid var(--border-default);border-radius:6px;padding:8px 10px;background:var(--surface-card);cursor:pointer;color:inherit;display:flex;flex-direction:column;gap:2px}
 .rv-famcard span{font-size:12px;color:var(--text-secondary)}.rv-famcard b{font-family:var(--font-mono);font-size:18px}.rv-famcard em{font-style:normal;font-size:11px}
 .rv-famcard.good{background:rgba(22,163,74,.12)}.rv-famcard.watch{background:rgba(217,119,6,.14)}.rv-famcard.bad{background:rgba(220,38,38,.12)}.rv-famcard.on{outline:2px solid var(--vw-blue-hover)}
 .rv-step-click{cursor:pointer}.rv-step-click:hover{filter:brightness(1.08)}
@@ -1045,3 +1045,5 @@ button.rv-wp-pil.sel{background:#e0e9ff;box-shadow:inset 3px 0 0 #1d4ed8}
 .rv-plan-sw.on i::after { left: 18px; }
 .rv-plan-sw.on { color: #1d4ed8; }
 .rv-plan-sw:focus-visible i { outline: 2px solid #1d4ed8; outline-offset: 2px; }
+.rv-famcard .rv-chartbtn{position:absolute;top:5px;right:5px}
+.rv-famcard > span:first-child{padding-right:26px}
