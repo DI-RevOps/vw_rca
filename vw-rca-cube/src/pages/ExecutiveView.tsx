@@ -8,7 +8,7 @@ import { cellDelta, ExecClinicList, type ExecSel, MiniMeter, ProviderRetentionFu
 import { overviewTourAvailable, startOverviewTour } from "@/lib/usertour";
 import { MomentumTile } from "./MomentumTile";
 import { tileMark, useVersions, versionBadge } from "./FamilyVersions";
-import { TrendDialog } from "./FamilyTrendDialog";
+import { TrendPanel } from "./FamilyTrendPanel";
 import "./exec.css";
 
 /** The slice of a bridge period this view reads. */
@@ -384,10 +384,10 @@ const dotTone = (dot: string) => (dot === GOOD ? "good" : dot === WARN ? "watch"
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
-function Kpi({ name, value, sub, color, dot, fill, onClick, on, trend, rule, tour, onChart, badge, mark }: { mark?: "blink" | "behind" | null; badge?: string | null; onChart?: () => void; tour?: string; name: string; value: string; sub: string; color?: string; dot: string; fill?: string; onClick?: () => void; on?: boolean; trend?: Trend | null; rule?: boolean }) {
+function Kpi({ name, value, sub, color, dot, fill, onClick, on, trend, rule, tour, onChart, chartOn, badge, mark }: { chartOn?: boolean; mark?: "blink" | "behind" | null; badge?: string | null; onChart?: () => void; tour?: string; name: string; value: string; sub: string; color?: string; dot: string; fill?: string; onClick?: () => void; on?: boolean; trend?: Trend | null; rule?: boolean }) {
   return (
     <div data-tour={tour} className={`ev-card ev-kpi ev-t-${fill ?? dotTone(dot)}${onClick ? " ev-click" : ""}${on ? " is-on" : ""}`} onClick={onClick} role={onClick ? "button" : undefined} tabIndex={onClick ? 0 : undefined} onKeyDown={onClick ? e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(); } } : undefined}>
-      <div className="top"><span>{mark === "blink" ? <i className="fv-blink" title="New or relaunched in the last 60 days" /> : null}{name}{mark === "behind" ? <em className="fv-behind" title="Its last 2 full weeks are below its own range over the 13 weeks before (season taken out)">behind trend</em> : null}{rule ? <em className="ev-rule">own rule</em> : null}</span><span className="ev-kpi-end">{onChart ? <button type="button" className="ev-chartbtn" title={`Trend of ${name} over the year`} aria-label={`Show the trend of ${name}`} data-tour="ov-trend-btn" onClick={e => { e.stopPropagation(); onChart(); }} onKeyDown={e => e.stopPropagation()}><LineChartIcon size={14} /></button> : null}<i className="dot" style={{ background: dot }} /></span></div>
+      <div className="top"><span>{mark === "blink" ? <i className="fv-blink" title="New or relaunched in the last 60 days" /> : null}{name}{mark === "behind" ? <em className="fv-behind" title="Its last 2 full weeks are below its own range over the 13 weeks before (season taken out)">behind trend</em> : null}{rule ? <em className="ev-rule">own rule</em> : null}</span><span className="ev-kpi-end">{onChart ? <button type="button" className={`ev-chartbtn${chartOn ? " is-on" : ""}`} aria-pressed={!!chartOn} title={chartOn ? `Remove ${name} from the trend chart` : `Show the trend of ${name} (pick two to compare)`} aria-label={`Show the trend of ${name}`} data-tour="ov-trend-btn" onClick={e => { e.stopPropagation(); onChart(); }} onKeyDown={e => e.stopPropagation()}><LineChartIcon size={14} /></button> : null}<i className="dot" style={{ background: dot }} /></span></div>
       <div className="val" style={{ color: color ?? "var(--text-primary)" }}>{value}</div>
       <div className="sub">{sub}</div>
       {badge ? <span className="fv-badge" title="What changed inside this family: a new version, a relaunch or a new test (from the raw test names)">{badge}</span> : null}
@@ -420,7 +420,9 @@ export function ExecutiveView({
   const p = sp.p!;
   const [cmp, setCmp] = useState<"goal" | "baseline">("goal");
   // The family whose trend dialog is open (the trend ignores the period tabs).
-  const [trendFam, setTrendFam] = useState<string | null>(null);
+  // Families on the inline trend chart (at most two; a third replaces the oldest).
+  const [trendFams, setTrendFams] = useState<string[]>([]);
+  const toggleTrend = (f: string) => setTrendFams(cur => (cur.includes(f) ? cur.filter(x => x !== f) : [...cur, f].slice(-2)));
   // New versions, relaunches and new tests inside each family (analytics/productVersions.ts): a badge on the tile, a chart in the trend.
   const ver = useVersions();
   // How the pillar KPIs are drawn, and which goal they are measured against.
@@ -901,7 +903,7 @@ export function ExecutiveView({
                             onClick={() => setFam(f => (f === x.family ? "" : x.family))}
                             on={sc.scoped && sc.family === x.family}
                             name={x.family}
-                            onChart={() => setTrendFam(x.family)}
+                            onChart={() => toggleTrend(x.family)} chartOn={trendFams.includes(x.family)}
                             mark={tileMark(x.family, ver)}
                             badge={versionBadge(ver.byFamily.get(x.family), ver.asOf)}
                             value={`${int(x.orders)} orders`}
@@ -917,17 +919,17 @@ export function ExecutiveView({
                 );
               });
             })()}
-            {trendFam ? <TrendDialog family={trendFam} teamLead={teamLead} ver={ver} onClose={() => setTrendFam(null)} /> : null}
             {sc.families.some(x => x.isNew) ? (
               <>
                 <div className="ev-secsub" style={{ margin: "14px 0 8px" }}>New &amp; relaunched: launched or relaunched in the last 60 days (official dates), so no fair baseline yet, no goal or colour. Open the chart for the trend by version.</div>
                 <div className="ev-fams">
                   {sc.families.filter(x => x.isNew).map(x => (
-                    <Kpi key={x.family} tour={`ov-fam-${slug(x.family)}`} onClick={() => setFam(f => (f === x.family ? "" : x.family))} on={sc.scoped && sc.family === x.family} name={x.family} onChart={() => setTrendFam(x.family)} mark={tileMark(x.family, ver)} badge={versionBadge(ver.byFamily.get(x.family), ver.asOf)} value={`${int(x.orders)} orders`} sub={x.daysLive !== undefined ? `${x.relaunch ? "relaunched" : "launched"}${x.start ? ` ${shortDate(x.start)}` : ""} · ${x.daysLive} days live` : "new release"} dot="var(--vw-gray-30)" fill="new" />
+                    <Kpi key={x.family} tour={`ov-fam-${slug(x.family)}`} onClick={() => setFam(f => (f === x.family ? "" : x.family))} on={sc.scoped && sc.family === x.family} name={x.family} onChart={() => toggleTrend(x.family)} chartOn={trendFams.includes(x.family)} mark={tileMark(x.family, ver)} badge={versionBadge(ver.byFamily.get(x.family), ver.asOf)} value={`${int(x.orders)} orders`} sub={x.daysLive !== undefined ? `${x.relaunch ? "relaunched" : "launched"}${x.start ? ` ${shortDate(x.start)}` : ""} · ${x.daysLive} days live` : "new release"} dot="var(--vw-gray-30)" fill="new" />
                   ))}
                 </div>
               </>
             ) : null}
+            {trendFams.length ? <TrendPanel families={trendFams} onToggle={toggleTrend} onClose={() => setTrendFams([])} teamLead={teamLead} ver={ver} /> : null}
           </>
         </section>
       ) : null}
