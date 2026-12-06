@@ -15,7 +15,8 @@ export function useRepTouches(periodId: string, teamLead?: string): RepTouches |
     let live = true;
     setData(null);
     run({ password: pw(), periodId, ...(teamLead ? { teamLead } : {}) })
-      .then(r => { const x = r as { ready: boolean; days?: number; prevStart?: string; prevEnd?: string; reps: Record<string, RepTouch> }; if (live && x.ready) setData({ days: x.days ?? 1, prevStart: x.prevStart ?? "", prevEnd: x.prevEnd ?? "", reps: x.reps }); })
+      .then(r => { const x = r as { ready: boolean; days?: number; prevStart?: string; prevEnd?: string; reps: Record<string, RepTouch> }; // An engine older than this page answers in another shape (no prevStart): show nothing rather than wrong numbers.
+      if (live && x.ready && x.prevStart) setData({ days: x.days ?? 1, prevStart: x.prevStart ?? "", prevEnd: x.prevEnd ?? "", reps: x.reps }); })
       .catch(() => { if (live) setData(null); });
     return () => { live = false; };
   }, [run, periodId, teamLead]);
