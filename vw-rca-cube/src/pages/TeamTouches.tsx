@@ -37,27 +37,37 @@ export function paceOf(cur: number, prior: number, days: number, priorDays: numb
   return { dir: change > STEADY ? "up" : change < -STEADY ? "down" : "flat", change, rate, priorRate };
 }
 
-const GLYPH = { up: "▲", down: "▼", flat: "▬", na: "n/a" } as const;
 const per = (r: number) => `${r >= 10 ? Math.round(r) : r.toFixed(1)}/day`;
 
-/** One figure with its direction against the 90 days before the window; `count` off gives the arrow alone. */
-function Figure({ label, cur, prior, t }: { label: string; cur: number; prior: number; t: RepTouches }) {
-  const p = paceOf(cur, prior, t.days, t.priorDays);
-  const title = p.dir === "na"
-    ? `${label}: ${cur} in ${t.days} days. Under ${MIN_PRIOR} in the 90 days before, too few to call a direction.`
-    : `${label}: ${cur} in ${t.days} days (${per(p.rate)}) against ${prior} in the 90 days before (${per(p.priorRate)}): ${p.change! >= 0 ? "+" : "-"}${Math.abs(p.change! * 100).toFixed(0)}%.`;
-  return <span className="ev-tfig" title={title}>{label}{label !== "Both" ? <b>{cur.toLocaleString("en-US")}</b> : null}<i className={`ev-tch ev-tch-${p.dir}`}>{GLYPH[p.dir]}{p.change !== null && p.dir !== "flat" ? ` ${Math.abs(p.change * 100).toFixed(0)}%` : ""}</i></span>;
+const GLYPH1 = { up: "▲", down: "▼", flat: "▬", na: "–" } as const;
+const sign = (c: number) => `${c >= 0 ? "+" : "-"}${Math.abs(c * 100).toFixed(0)}%`;
+
+/** What a hover says: the count, the daily pace, the pace over the 90 days before and the change. */
+function why(label: string, cur: number, prior: number, t: RepTouches, p: Pace): string {
+  return p.dir === "na"
+    ? `${label}: ${cur} in ${t.days} days. Fewer than ${MIN_PRIOR} in the 90 days before, too few to call a direction.`
+    : `${label}: ${cur} in ${t.days} days (${per(p.rate)}) against ${prior} in the 90 days before (${per(p.priorRate)}): ${sign(p.change!)} on the daily pace.`;
 }
 
-/** The second line of a Team performance row: calls, meetings and both together, each against the 90 days before the window. */
-export function TouchLine({ x, t }: { x: RepTouch | undefined; t: RepTouches | null }) {
-  if (!t) return <div className="ev-tline"><span className="ev-tfig">Calls and meetings: loading…</span></div>;
-  const r = x ?? { calls: 0, meetings: 0, priorCalls: 0, priorMeetings: 0 };
+/** A count with an arrow for its direction against the 90 days before the window; the percentage is in the hover. */
+export function TouchCell({ label, cur, prior, t }: { label: string; cur: number; prior: number; t: RepTouches | null }) {
+  if (!t) return <div className="tc"><span className="ev-tch ev-tch-na">…</span></div>;
+  const p = paceOf(cur, prior, t.days, t.priorDays);
   return (
-    <div className="ev-tline">
-      <Figure label="Calls" cur={r.calls} prior={r.priorCalls} t={t} />
-      <Figure label="Meetings" cur={r.meetings} prior={r.priorMeetings} t={t} />
-      <Figure label="Both" cur={r.calls + r.meetings} prior={r.priorCalls + r.priorMeetings} t={t} />
+    <div className="tc" title={why(label, cur, prior, t, p)}>
+      <b>{cur.toLocaleString("en-US")}</b>
+      <i className={`ev-tch ev-tch-${p.dir}`}>{GLYPH1[p.dir]}</i>
     </div>
   );
+}
+
+/** The arrow beside a rep's name: calls and meetings together against the 90 days before the window. Nothing while loading. */
+export function BothMark({ x, t }: { x: RepTouch | undefined; t: RepTouches | null }) {
+  if (!t) return null;
+  const r = x ?? { calls: 0, meetings: 0, priorCalls: 0, priorMeetings: 0 };
+  const cur = r.calls + r.meetings;
+  const prior = r.priorCalls + r.priorMeetings;
+  const p = paceOf(cur, prior, t.days, t.priorDays);
+  if (p.dir === "na") return null;
+  return <i className={`ev-tch ev-tch-${p.dir} ev-tboth`} title={`${why("Calls and meetings together", cur, prior, t, p)}`}>{GLYPH1[p.dir]}</i>;
 }
