@@ -466,7 +466,7 @@ export function ExecutiveView({
 
   const proj = useRcaQuery(api.projection.summary, { password: pw(), teamLead: teamLead || undefined });
   const reps = useRcaQuery(api.geo.salesReps, { password: pw(), periodId: p.id, teamLead: teamLead || undefined });
-  // Calls and meetings per rep, with the direction against the 90 days before the window (Team performance).
+  // Calls and meetings per rep, with the direction against the baseline period (Team performance).
   const touches = useRepTouches(p.id, teamLead || undefined);
   const feed = useRcaQuery(api.feed.feed, { password: pw(), teamLead: teamLead || undefined });
   const geo = useRcaQuery(api.geo.geoSummary, { password: pw(), periodId: p.id, teamLead: teamLead || undefined });
@@ -840,9 +840,9 @@ export function ExecutiveView({
         {repRows.length ? (
           <div className="ev-card ev-team" data-tour="ov-team">
             <div className="ev-sectitle">Team performance</div>
-            <div className="ev-note" style={{ marginTop: 4, maxWidth: 640 }}>Revenue against each rep's own {refName}, {tab.label.toLowerCase()} ({shortDate(p.start)} – {shortDate(p.end)}). Bars run to ±50% of the {refName} to date{el ? "" : "; the figure is the share of the whole period's " + refName + " reached"}. Click a rep to show only their states on the map. Calls and meetings are the ones logged on the rep's clinics in this window. Each arrow is the daily pace against the 90 days before it: ▲ up, ▼ down, ▬ within 10%; the arrow beside the name is both together (hover for the numbers).</div>
+            <div className="ev-note" style={{ marginTop: 4, maxWidth: 640 }}>Revenue against each rep's own {refName}, {tab.label.toLowerCase()} ({shortDate(p.start)} – {shortDate(p.end)}). Bars run to ±50% of the {refName} to date{el ? "" : "; the figure is the share of the whole period's " + refName + " reached"}. Click a rep to show only their states on the map. Calls and meetings are the ones logged on the rep's clinics in this window. Each arrow is the daily pace against the baseline period: ▲ up, ▼ down, ▬ within 10%; the arrow beside the name is both together (hover for the numbers).</div>
             <div className="ev-team-scroll">
-            <div className="ev-team-head"><div>Rep</div><div className="r">Clinics</div><div className="r" title="Calls logged on the rep's clinics in this window. The arrow is the daily pace against the 90 days before it.">Calls</div><div className="r" title="Meetings logged on the rep's clinics in this window. The arrow is the daily pace against the 90 days before it.">Meetings</div><div>Against {refName}</div><div style={{ textAlign: "right" }}>{el ? `vs ${refName}` : "of period"}</div></div>
+            <div className="ev-team-head"><div>Rep</div><div className="r">Clinics</div><div className="r" title="Calls logged on the rep's clinics in this window. The arrow is the daily pace against the baseline period.">Calls</div><div className="r" title="Meetings logged on the rep's clinics in this window. The arrow is the daily pace against the baseline period.">Meetings</div><div>Against {refName}</div><div style={{ textAlign: "right" }}>{el ? `vs ${refName}` : "of period"}</div></div>
             {repRows.map(r => {
               const w = (Math.min(Math.abs(r.pc), 50) / 50) * 50;
               const pos = r.pc >= 0;
@@ -859,8 +859,8 @@ export function ExecutiveView({
                 >
                   <div className="nm">{r.name}<BothMark x={touches?.reps[r.name]} t={touches} /></div>
                   <div className="cl">{int(r.clinics)}</div>
-                  <TouchCell label="Calls" cur={touches?.reps[r.name]?.calls ?? 0} prior={touches?.reps[r.name]?.priorCalls ?? 0} t={touches} />
-                  <TouchCell label="Meetings" cur={touches?.reps[r.name]?.meetings ?? 0} prior={touches?.reps[r.name]?.priorMeetings ?? 0} t={touches} />
+                  <TouchCell label="Calls" cur={touches?.reps[r.name]?.calls ?? 0} base={touches?.reps[r.name]?.baseCalls ?? 0} t={touches} />
+                  <TouchCell label="Meetings" cur={touches?.reps[r.name]?.meetings ?? 0} base={touches?.reps[r.name]?.baseMeetings ?? 0} t={touches} />
                   <div className="ev-bar"><div className="mid" /><div className="fill" style={{ left: `${pos ? 50 : 50 - w}%`, width: `${w}%`, background: tone(r.pc) }} /></div>
                   <div className="pc" style={{ color: tone(r.pc) }}>{el ? `${pos ? "+" : "-"}${Math.abs(r.pc).toFixed(1)}%` : pct(r.reached)}</div>
                 </div>
