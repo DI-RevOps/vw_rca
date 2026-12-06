@@ -9,6 +9,7 @@ import { overviewTourAvailable, startOverviewTour } from "@/lib/usertour";
 import { MomentumTile } from "./MomentumTile";
 import { tileMark, useVersions, versionBadge } from "./FamilyVersions";
 import { TrendPanel } from "./FamilyTrendPanel";
+import { TouchLine, useRepTouches } from "./TeamTouches";
 import "./exec.css";
 
 /** The slice of a bridge period this view reads. */
@@ -465,6 +466,8 @@ export function ExecutiveView({
 
   const proj = useRcaQuery(api.projection.summary, { password: pw(), teamLead: teamLead || undefined });
   const reps = useRcaQuery(api.geo.salesReps, { password: pw(), periodId: p.id, teamLead: teamLead || undefined });
+  // Calls and meetings per rep, with the direction against the 90 days before the window (Team performance).
+  const touches = useRepTouches(p.id, teamLead || undefined);
   const feed = useRcaQuery(api.feed.feed, { password: pw(), teamLead: teamLead || undefined });
   const geo = useRcaQuery(api.geo.geoSummary, { password: pw(), periodId: p.id, teamLead: teamLead || undefined });
   // "Revenue gap by state" has its own cohort filter and a gap / share switch; nothing else on the page reads them.
@@ -837,7 +840,7 @@ export function ExecutiveView({
         {repRows.length ? (
           <div className="ev-card ev-team" data-tour="ov-team">
             <div className="ev-sectitle">Team performance</div>
-            <div className="ev-note" style={{ marginTop: 4, maxWidth: 640 }}>Revenue against each rep's own {refName}, {tab.label.toLowerCase()} ({shortDate(p.start)} – {shortDate(p.end)}). Bars run to ±50% of the {refName} to date{el ? "" : "; the figure is the share of the whole period's " + refName + " reached"}. Click a rep to show only their states on the map.</div>
+            <div className="ev-note" style={{ marginTop: 4, maxWidth: 640 }}>Revenue against each rep's own {refName}, {tab.label.toLowerCase()} ({shortDate(p.start)} – {shortDate(p.end)}). Bars run to ±50% of the {refName} to date{el ? "" : "; the figure is the share of the whole period's " + refName + " reached"}. Click a rep to show only their states on the map. Calls and meetings are the ones logged on the rep's clinics in this window; the arrow is the daily pace against the 90 days before it (steady within ±10%, no arrow when that period had fewer than 10).</div>
             <div className="ev-team-head"><div>Rep</div><div style={{ textAlign: "right" }}>Clinics</div><div>Against {refName}</div><div style={{ textAlign: "right" }}>{el ? `vs ${refName}` : "of period"}</div></div>
             {repRows.map(r => {
               const w = (Math.min(Math.abs(r.pc), 50) / 50) * 50;
@@ -857,6 +860,7 @@ export function ExecutiveView({
                   <div className="cl">{int(r.clinics)}</div>
                   <div className="ev-bar"><div className="mid" /><div className="fill" style={{ left: `${pos ? 50 : 50 - w}%`, width: `${w}%`, background: tone(r.pc) }} /></div>
                   <div className="pc" style={{ color: tone(r.pc) }}>{el ? `${pos ? "+" : "-"}${Math.abs(r.pc).toFixed(1)}%` : pct(r.reached)}</div>
+                  <TouchLine x={touches?.reps[r.name]} t={touches} />
                 </div>
               );
             })}
