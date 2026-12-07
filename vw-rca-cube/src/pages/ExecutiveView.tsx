@@ -567,7 +567,7 @@ export function ExecutiveView({
           const st = (cohortStat[k] ??= { clinics: 0, actual: 0, expected: 0, baseline: 0, states: new Set(), reps: new Set() });
           st.clinics += sl.clinics; st.actual += sl.actual; st.expected += sl.expected; st.baseline += sl.baseline;
           if (g.kind === "state") st.states.add(g.code);
-          st.reps.add(m.name);
+          if (m.name !== "—") st.reps.add(m.name); // "—" is the clinics with no rep, not a rep
         }
         if (k === mapCohort) {
           const cur = repSlice.get(m.name) ?? { clinics: 0, actual: 0, expected: 0, baseline: 0 };

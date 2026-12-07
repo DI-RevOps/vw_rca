@@ -24,6 +24,12 @@ export { geoKeyOf };
  */
 
 /** One cohort's slice of a state (or of one rep inside a state): the clinic-level sums, so any cohort can be re-added client-side. */
+/**
+ * A clinic whose first order falls after a tab's last day is not one of that tab's new clinics (the scorecard's rule, 2026-10-18), so the
+ * Overview's geography, rep and cohort views leave it out too: the same tab then gives the same clinic count everywhere on the page.
+ */
+export const inTab = (r: { isNew?: boolean; firstOrder?: string | null }, tabEnd: string) => !(r.isNew && (r.firstOrder ?? "") > tabEnd);
+
 export type CohortSlice = { clinics: number; actual: number; expected: number; baseline: number };
 
 export type GeoRow = {
@@ -77,6 +83,9 @@ export const geoSummary = scopedQuery({
       periodId: args.periodId,
       lens: "total",
       unlimited: true,
+      // Keep clinics with no expected and no revenue in this window (churned, new, reactivated, baselined), as the scorecard does, so
+      // the clinic counts here are the scorecard's and do not shrink on a short tab (2026-12-07).
+      keepBaselined: true,
       teamLead: args.teamLead,
       sales: args.sales,
     });
@@ -88,6 +97,8 @@ export const geoSummary = scopedQuery({
     // can be built the same way the year-end projection card is, just summed
     // over a different set of clinics.
     const cfg = await loadCfg(ctx);
+    const tabEnd = cfg ? periodRange(args.periodId, cfg.currentStart, cfg.currentEnd).end : "9999-12-31";
+    const rowsIn = res.rows.filter(r => inTab(r, tabEnd));
     const gen = cfg?.gen ?? 0;
     const annualTarget = cfg?.annualTarget ?? DEFAULT_ANNUAL_TARGET;
     const proj = await ctx.db
@@ -98,7 +109,7 @@ export const geoSummary = scopedQuery({
     // (loaded once inside drill() off clinicMeta) — reuse it instead of a
     // second full clinicMeta.collect(), which was pushing this query over
     // Convex's 1s budget for the full-window "all" period.
-    const companyFwdRev = res.rows.reduce((s, r) => s + (r.fwdRevenue ?? 0), 0);
+    const companyFwdRev = rowsIn.reduce((s, r) => s + (r.fwdRevenue ?? 0), 0);
     const remainingRev = proj ? proj.days.reduce((s, d) => s + d.rev, 0) : 0;
     // A clinic's projected close: its own YTD plus its slice of the
     // remaining-year curve, sized by its share of the trailing run rate.
@@ -135,7 +146,7 @@ export const geoSummary = scopedQuery({
       c.baseline += r.baseline;
     };
     const byGeo = new Map<string, Acc>();
-    for (const r of res.rows) {
+    for (const r of rowsIn) {
       const g = geoKeyOf(r);
       const ytd = r.ytdRevenue ?? 0;
       const fwd = r.fwdRevenue ?? 0;
@@ -248,9 +259,11 @@ export const geoSummary = scopedQuery({
 export const cohortClinics = scopedQuery({
   args: { periodId: v.string(), teamLead: v.optional(v.string()), sales: v.optional(v.string()) },
   handler: async (ctx, args): Promise<{ ready: boolean; clinics: Array<{ clinic: string; cohort: string; sales: string }> }> => {
-    const res = await drill(ctx, { periodId: args.periodId, lens: "total", unlimited: true, teamLead: args.teamLead, sales: args.sales });
-    if (!res.ready) return { ready: false, clinics: [] };
-    return { ready: true, clinics: res.rows.map(r => ({ clinic: r.clinic, cohort: r.cohort, sales: (r.sales ?? "—").trim() || "—" })) };
+    const res = await drill(ctx, { periodId: args.periodId, lens: "total", unlimited: true, keepBaselined: true, teamLead: args.teamLead, sales: args.sales });
+    const cfg = await loadCfg(ctx);
+    if (!res.ready || !cfg) return { ready: false, clinics: [] };
+    const tabEnd = periodRange(args.periodId, cfg.currentStart, cfg.currentEnd).end;
+    return { ready: true, clinics: res.rows.filter(r => inTab(r, tabEnd)).map(r => ({ clinic: r.clinic, cohort: r.cohort, sales: (r.sales ?? "—").trim() || "—" })) };
   },
 });
 
@@ -311,8 +324,11 @@ export const salesReps = scopedQuery({
       // logins see every rep here; clinic data stays scoped elsewhere.
       teamLead: ctx.viewer.kind === "rep" ? undefined : args.teamLead,
       sales: ctx.viewer.kind === "rep" ? undefined : args.sales,
+      keepBaselined: true,
     });
     if (!res.ready) return [];
+    const cfgR = await loadCfg(ctx);
+    const tabEndR = cfgR ? periodRange(args.periodId, cfgR.currentStart, cfgR.currentEnd).end : "9999-12-31";
     type Acc = {
       name: string;
       actual: number;
@@ -325,7 +341,7 @@ export const salesReps = scopedQuery({
       leads: Map<string, number>;
     };
     const byRep = new Map<string, Acc>();
-    for (const r of res.rows) {
+    for (const r of res.rows.filter(x => inTab(x, tabEndR))) {
       const name = (r.sales ?? "—").trim() || "—";
       if (name === "—") continue;
       const row = byRep.get(name) ?? {
@@ -522,12 +538,12 @@ export const stateMixMeta = internalQuery({
     | { ready: false }
     | { ready: true; start: string; end: string; clinics: Array<{ clinic: string; state: string; cohort: string }> }
   > => {
-    const res = await drill(ctx, { periodId: args.periodId, lens: "total", unlimited: true, teamLead: args.teamLead, sales: args.sales });
+    const res = await drill(ctx, { periodId: args.periodId, lens: "total", unlimited: true, keepBaselined: true, teamLead: args.teamLead, sales: args.sales });
     const cfg = await loadCfg(ctx);
     if (!res.ready || !cfg) return { ready: false };
     const { start, end } = periodRange(args.periodId, cfg.currentStart, cfg.currentEnd);
     const clinics: Array<{ clinic: string; state: string; cohort: string }> = [];
-    for (const r of res.rows) {
+    for (const r of res.rows.filter(x => inTab(x, end))) {
       const g = geoKeyOf(r);
       if (g.kind === "state") clinics.push({ clinic: r.clinic, state: g.code, cohort: r.cohort });
     }
