@@ -36,6 +36,33 @@ export const FZ_OVERVIEW_ANNOUNCEMENT_ID = "fz-cross-sell-overview";
 
 export const ANNOUNCEMENTS: Announcement[] = [
   {
+    id: "overview-team-touches",
+    date: "2026-12-07",
+    pages: ["overview"],
+    title: "Team performance: calls and meetings per rep",
+    summary: "Each rep in Team performance now shows how many calls and meetings were logged on their clinics in the window you are looking at, with an arrow for whether that is up or down on the stretch just before it.",
+    points: [
+      "The Calls and Meetings columns are the totals for the window. The arrow compares them with the same number of business days right before it: a quarter of 65 business days is set against the 65 business days before it. ▲ is up, ▼ is down and ▬ is steady, within 10%.",
+      "The arrow beside the rep's name is calls and meetings together, so you can see at a glance when both are falling.",
+      "Hover an arrow, or click the rep, for the numbers as text: the counts for both stretches, the pace per business day and the change. When the earlier stretch had fewer than 10, no direction is shown, because it would be noise.",
+      "The log records the clinic's contact, not who made the call, so a call or meeting counts for the rep who owns the clinic today.",
+      "On a narrow screen the table scrolls sideways with the rep's name pinned, so no name is cut off.",
+    ],
+  },
+  {
+    id: "overview-map-cohort-hover",
+    date: "2026-12-03",
+    pages: ["overview"],
+    title: "Revenue gap by state: cohort filter, share view, hover detail and rep filter",
+    summary: "The map on the Overview can be cut by cohort, switched between each state's gap and its share, and shows what a state buys when you hover it. Click a rep in Team performance to see only their states.",
+    points: [
+      "Pick a cohort above the map (Active top 20%, Active remaining 80%, Active lapsing, New, Reactivated or Churned) to see where that group's revenue sits. The filter applies to this map only; the rest of the page is unchanged.",
+      "The Gap / Share switch changes what the colours mean: the revenue gap against goal, or each state's part of the chosen cohort's revenue (of all clinics' revenue when no cohort is picked).",
+      "Hover a state for its revenue by cohort, revenue by RSM, the Zoomer orders and the Baseline test orders, all for the cohort you picked.",
+      "Click a rep in Team performance and the map shows only the states they sell into. The cohort filter and the hover follow that rep. Click the rep again, or the chip above the map, to show everyone.",
+    ],
+  },
+  {
     id: "overview-growth",
     date: "2026-11-12",
     pages: ["overview"],
