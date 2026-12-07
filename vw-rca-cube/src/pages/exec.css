@@ -186,7 +186,8 @@
 .ev-mapseg button { font-size: 12px; padding: 5px 10px; border: 0; background: var(--vw-white); color: var(--text-secondary); cursor: pointer; }
 .ev-mapseg button + button { border-left: 1px solid var(--vw-gray-10); }
 .ev-mapseg button.on { background: var(--vw-blue); color: var(--vw-white); }
-.ev-tile.hov { cursor: default; }
+.ev-tile.hov { cursor: pointer; }
+.ev-tile.on { outline: 2px solid var(--vw-blue); outline-offset: 1px; }
 .ev-tile.hov:hover { outline: 2px solid var(--vw-blue); outline-offset: 0; }
 .ev-tip { position: fixed; z-index: 60; background: var(--vw-white); border: 1px solid var(--vw-gray-10); border-radius: 8px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16); padding: 12px 14px; pointer-events: none; font-size: 12px; color: var(--text-primary); max-height: calc(100vh - 16px); overflow: hidden; }
 .ev-tip-title { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
@@ -207,3 +208,60 @@
 .ev-team-row.on { background: var(--vw-blue-tint); box-shadow: inset 0 0 0 2px var(--vw-blue); }
 .ev-repchip { font-size: 12px; padding: 5px 10px; border: 1px solid var(--vw-blue); border-radius: 999px; background: var(--vw-blue-tint); color: var(--vw-blue); cursor: pointer; }
 .ev-repchip:hover { background: var(--vw-blue); color: var(--vw-white); }
+/* Inline family trend panel (FamilyTrendPanel.tsx), between the family cards and the scorecard. */
+.ev-trendpanel { padding: 16px 20px 14px; margin: 14px 0 6px; display: block; }
+.ev-trhead { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.ev-trtools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ev-trtools .ev-seg button { padding: 7px 12px; }
+.ev-trchips { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 0 4px; }
+.ev-trchip { display: inline-flex; align-items: center; gap: 8px; border: 1.5px solid var(--vw-gray-10); border-radius: 999px; padding: 4px 6px 4px 10px; font-size: 12px; background: var(--surface-card); }
+.ev-trchip button { border: 0; background: transparent; cursor: pointer; font-size: 16px; line-height: 1; color: var(--text-tertiary); padding: 0 4px; }
+.ev-trchip button:hover { color: var(--text-primary); }
+.ev-trhint { font-size: 12px; color: var(--text-tertiary); }
+.ev-trfacts { display: grid; gap: 4px 28px; margin: 6px 0 4px; }
+.ev-trfacts.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 720px) { .ev-trfacts.two { grid-template-columns: 1fr; } }
+.ev-trdetail + .ev-trdetail { margin-top: 12px; }
+.ev-kpi .ev-chartbtn.is-on, .rv-famcard .ev-chartbtn.is-on { background: var(--vw-blue-tint, #e8efff); color: var(--vw-blue-hover); border-color: var(--vw-blue-hover); }
+.ev-trfacts.two .fv-headline b { font-size: 16px; line-height: 1.3; }
+.ev-trfacts.two .fv-sentence { font-size: 12px; }
+/* Calls and meetings columns on the Team performance rows (TeamTouches.tsx). The table scrolls sideways when the card is narrow, with the
+   rep name pinned, so no name is cut off. */
+.ev-team-scroll { overflow-x: auto; margin: 0 -4px; padding: 0 4px; }
+.ev-team-scroll .ev-team-head, .ev-team-scroll .ev-team-row { min-width: 480px; grid-template-columns: 172px 36px 50px 58px minmax(80px, 1fr) 52px; gap: 6px; }
+.ev-split .ev-team-scroll .ev-team-head, .ev-split .ev-team-scroll .ev-team-row { min-width: 480px; grid-template-columns: 172px 36px 50px 58px minmax(80px, 1fr) 52px; gap: 6px; }
+.ev-team-scroll .ev-team-row .nm { overflow: visible; text-overflow: clip; white-space: nowrap; position: sticky; left: 0; z-index: 1; background: var(--surface-card, var(--vw-white)); display: flex; align-items: baseline; gap: 6px; }
+.ev-team-scroll .ev-team-head > div:first-child { position: sticky; left: 0; background: var(--surface-card, var(--vw-white)); z-index: 1; }
+.ev-team-scroll .ev-team-row.clickable:hover .nm, .ev-team-scroll .ev-team-row.on .nm { background: var(--vw-blue-tint); }
+.ev-team-row .tc { display: flex; align-items: baseline; justify-content: flex-end; gap: 4px; font-family: var(--font-mono); font-size: 12px; }
+.ev-team-row .tc b { font-weight: 400; color: var(--text-secondary); }
+.ev-team-head .r { text-align: right; }
+.ev-team-scroll .ev-team-head > div { white-space: nowrap; }
+.ev-tch { font-style: normal; font-size: 10px; min-width: 10px; text-align: center; }
+.ev-tch-up { color: var(--vw-success); }
+.ev-tch-down { color: var(--vw-error); }
+.ev-tch-flat, .ev-tch-na { color: var(--text-tertiary); }
+.ev-tboth { cursor: help; }
+/* The arrow numbers as text under the clicked rep (TeamTouches.tsx TouchDetail). */
+.ev-tdetail { position: sticky; left: 0; width: 100%; box-sizing: border-box; margin: 2px 0 8px; padding: 10px 12px; border-radius: 8px; background: var(--vw-blue-tint); border: 1px solid var(--vw-gray-10); font-size: 12px; cursor: default; }
+.ev-tdetail-h { font-weight: 500; margin-bottom: 6px; }
+.ev-tdetail table { border-collapse: collapse; width: 100%; font-family: var(--font-mono); }
+.ev-tdetail th { text-align: left; font-weight: 400; color: var(--text-tertiary); font-size: 11px; padding: 3px 8px 3px 0; white-space: nowrap; }
+.ev-tdetail thead th { font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; text-align: right; }
+.ev-tdetail td { text-align: right; padding: 3px 0 3px 8px; white-space: nowrap; }
+.ev-tdetail td small { display: block; font-size: 10px; color: var(--text-tertiary); }
+.ev-tdetail tr.chg td { font-weight: 500; padding-top: 6px; }
+.ev-tdetail td.ev-tch-up { color: var(--vw-success); }
+.ev-tdetail td.ev-tch-down { color: var(--vw-error); }
+.ev-tdetail td.ev-tch-flat, .ev-tdetail td.ev-tch-na { color: var(--text-secondary); }
+.ev-tdetail-f { margin-top: 6px; font-size: 11px; color: var(--text-tertiary); }
+/* Cohort cards inside the Revenue gap by state visual. */
+.ev-cohorts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0 14px; }
+.ev-cohort { text-align: left; border: 1px solid var(--border-subtle); border-radius: 8px; padding: 8px 10px; background: var(--surface-card); cursor: pointer; color: inherit; display: flex; flex-direction: column; gap: 2px; font: inherit; }
+.ev-cohort .top { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11px; color: var(--text-secondary); }
+.ev-cohort .top .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.ev-cohort b { font-family: var(--font-mono); font-size: 20px; font-weight: 500; line-height: 1.15; }
+.ev-cohort .sub { font-size: 10px; color: var(--text-tertiary); }
+.ev-cohort:hover { background: var(--vw-gray-02, var(--vw-paper)); }
+.ev-cohort.on { outline: 2px solid var(--vw-blue); outline-offset: -2px; background: var(--vw-blue-tint); }
+.ev-cohort:focus-visible { outline: 2px solid var(--vw-blue); outline-offset: 1px; }

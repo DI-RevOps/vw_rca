@@ -11,9 +11,8 @@ import { ScorecardGuide, guideIdFor, guideNav, openGuide } from "./ScorecardGuid
 import { CohortFlow } from "./CohortFlow";
 import { LaunchTracker } from "./LaunchTracker";
 import { useVersions, VersionPanel, versionBadge } from "./FamilyVersions";
-import { TrendDialog } from "./FamilyTrendDialog";
+import { TrendPanel } from "./FamilyTrendPanel";
 import { couponRead, pct as couponPct } from "@/lib/coupon";
-import { periodRange } from "@/lib/trendPeriod";
 import { LineChart as LineChartIcon } from "lucide-react";
 import { useMutation, useQuery } from "convex/react";
 import { useRcaQuery, useRcaAction } from "@/lib/rca";
@@ -1004,7 +1003,8 @@ function TodayTab({
   onOpenClinic: (clinic: string) => void;
   onScorecard: () => void;
 }) {
-  const first = b.callFirst[0];
+  // The headline's "Start with" is the biggest clinic that carries the Buying Overdue flag, so the name and the count agree.
+  const first = b.overdueFirst ?? null;
   const f = b.funnel;
   const [fl, setFl] = useState<{ label: string; ids: string[] } | null>(null);
   const flQ = useRcaQuery(api.repView.rowsByFocus, fl && fl.ids.length ? { password: pw(), periodId: listPeriod, sales, focus: `ids:${fl.ids.join(",")}` } : "skip");
@@ -1029,7 +1029,7 @@ function TodayTab({
       </div>
       <h1 className="rv-h1">
         {b.overdueCount
-          ? `${b.overdueCount} clinic${b.overdueCount === 1 ? " is" : "s are"} past their usual reorder.${first ? ` Start with ${first.name}.` : ""}`
+          ? `${b.overdueCount} clinic${b.overdueCount === 1 ? " is" : "s are"} past their usual reorder (3× their usual gap).${first ? ` Start with ${first.name}.` : ""}`
           : "Every regular clinic is ordering on its usual rhythm."}
       </h1>
       {agenda}
@@ -2473,11 +2473,15 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
   const famLaunch = scoped && isNewFam(family) ? launchOf.get(family) : undefined;
   // New versions, relaunches and new tests inside each family (analytics/productVersions.ts).
   const ver = useVersions();
-  // The family trend chart (same dialog as the Overview), scoped to this book.
-  const [trendFam, setTrendFam] = useState<string | null>(null);
-  const chartBtn = (family: string) => (
-    <span role="button" tabIndex={0} className="ev-chartbtn rv-chartbtn" title={`Trend of ${family} over the year`} aria-label={`Show the trend of ${family}`} data-tour="rv-trend-btn" onClick={e => { e.stopPropagation(); setTrendFam(family); }} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); setTrendFam(family); } else e.stopPropagation(); }}><LineChartIcon size={14} /></span>
-  );
+  // The family trend chart (same inline panel as the Overview), scoped to this book. At most two families; a third replaces the oldest.
+  const [trendFams, setTrendFams] = useState<string[]>([]);
+  const toggleTrend = (f: string) => setTrendFams(cur => (cur.includes(f) ? cur.filter(x => x !== f) : [...cur, f].slice(-2)));
+  const chartBtn = (family: string) => {
+    const on = trendFams.includes(family);
+    return (
+      <span role="button" tabIndex={0} aria-pressed={on} className={`ev-chartbtn rv-chartbtn${on ? " is-on" : ""}`} title={on ? `Remove ${family} from the trend chart` : `Show the trend of ${family} (pick two to compare)`} aria-label={`Show the trend of ${family}`} data-tour="rv-trend-btn" onClick={e => { e.stopPropagation(); toggleTrend(family); }} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); toggleTrend(family); } else e.stopPropagation(); }}><LineChartIcon size={14} /></span>
+    );
+  };
   const rows0 = pgFailedRows(scoreRows(b, fams, pg, scoped ? { family, clinics: pgd.data?.clinics ?? null, launch: famLaunch } : undefined, tenureSel, fz), pgd);
   // This year's signups have no baseline (new clinics carry none), so Revenue Retention / NRR / Expansion / At-risk have
   // nothing to compare with; for that cut retention is the share of new clinics still ordering (2026-10-18).
@@ -2686,8 +2690,8 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
               </div>
             </>
           ) : null}
+          {trendFams.length ? <TrendPanel families={trendFams} onToggle={toggleTrend} onClose={() => setTrendFams([])} sales={sales} ver={ver} /> : null}
           {scoped && ver.byFamily.get(family) ? <VersionPanel b={ver.byFamily.get(family)!} /> : null}
-          {trendFam ? <TrendDialog family={trendFam} sales={sales} ver={ver} onClose={() => setTrendFam(null)} period={(() => { const r = periodRange(periodId); return r ? { ...r, label: periodLabel } : null; })()} coupon={(() => { const f = famCards.find(x => x.family === trendFam); const c = f ? couponRead(f.couponOrders, f.orders) : null; return c && c.share !== null ? { share: c.share, detail: `${c.text} in ${periodLabel}` } : null; })()} /> : null}
         </>
       ) : null}
       <div className="rv-tenure">

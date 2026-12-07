@@ -99,7 +99,7 @@ const COHORT_LABEL: Record<string, string> = {
   churned: "Churned clinics",
   new: "New clinics (active)",
   retained_top20: "Active — top 20%",
-  retained_rest: "Active — remaining 80%",
+  retained_rest: "Active — rest",
   lapsing: "Active — lapsing (late for their rhythm)",
   reactivated: "Reactivated clinics",
 };
