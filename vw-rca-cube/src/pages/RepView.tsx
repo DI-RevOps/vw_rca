@@ -13,6 +13,7 @@ import { LaunchTracker } from "./LaunchTracker";
 import { useVersions, VersionPanel, versionBadge } from "./FamilyVersions";
 import { TrendPanel } from "./FamilyTrendPanel";
 import { couponRead, familyMix, pct as couponPct } from "@/lib/coupon";
+import { periodRange } from "@/lib/trendPeriod";
 import { LineChart as LineChartIcon } from "lucide-react";
 import { useMutation, useQuery } from "convex/react";
 import { useRcaQuery, useRcaAction } from "@/lib/rca";
@@ -2690,7 +2691,7 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
               </div>
             </>
           ) : null}
-          {trendFams.length ? <TrendPanel families={trendFams} onToggle={toggleTrend} onClose={() => setTrendFams([])} sales={sales} ver={ver} mixLabel={periodLabel} mix={Object.fromEntries(trendFams.map(f => {
+          {trendFams.length ? <TrendPanel families={trendFams} onToggle={toggleTrend} onClose={() => setTrendFams([])} sales={sales} ver={ver} mixLabel={periodLabel} mixRange={periodRange(periodId)} mix={Object.fromEntries(trendFams.map(f => {
             // The family's orders in the selected period, and how many of them held a bundle or used a coupon (leadFamilies rows).
             const row = (fams?.all ?? []).find((x: Fam) => x.family === f) as Fam | undefined;
             const bundleRow = (fams?.bundle ?? []).find((x: Fam) => x.family === f) as Fam | undefined;

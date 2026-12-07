@@ -1025,7 +1025,7 @@ export function ExecutiveView({
                 </div>
               </>
             ) : null}
-            {trendFams.length ? <TrendPanel families={trendFams} onToggle={toggleTrend} onClose={() => setTrendFams([])} teamLead={teamLead} ver={ver} mixLabel={p.kind === "all" ? "the whole window" : p.label} mix={Object.fromEntries(trendFams.map(f => { const x = sc.families.find(r => r.family === f); return [f, x ? familyMix(x.orders, x.bundleOrders, x.couponOrders) : null]; }))} /> : null}
+            {trendFams.length ? <TrendPanel families={trendFams} onToggle={toggleTrend} onClose={() => setTrendFams([])} teamLead={teamLead} ver={ver} mixLabel={p.kind === "all" ? "the whole window" : p.label} mixRange={p.kind === "all" ? null : { start: p.start, end: p.end }} mix={Object.fromEntries(trendFams.map(f => { const x = sc.families.find(r => r.family === f); return [f, x ? familyMix(x.orders, x.bundleOrders, x.couponOrders) : null]; }))} /> : null}
           </>
         </section>
       ) : null}

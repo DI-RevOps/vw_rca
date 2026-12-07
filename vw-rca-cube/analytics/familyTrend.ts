@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { viewerCfgKey } from "./config";
-import { eq, O, ordersRows } from "./cube";
+import { eq, O, orderDays, ordersRows, rows as cubeRows } from "./cube";
 import { scopedAction } from "./gated";
 import { dateOf, num, splitFamilies } from "./powerbi";
 import { isCompanyLead, isTeamScope, teamOf } from "./scope";
@@ -27,6 +27,8 @@ export type FamilyTrend = {
    * `share` = that over the family's own orders; `wOrd` / `mOrd` = orders holding both, per week / month.
    */
   withTop: Record<string, OrderedWith[]>;
+  /** per family: its most-used bundles this year (name, most orders first, at most 6), orders per day in the order of `days`. Absent when Cube lacks the bundle rollup. */
+  bundles?: Record<string, Array<{ name: string; total: number; dOrd: number[] }>>;
 };
 export type OrderedWith = { family: string; orders: number; share: number; wOrd: number[]; mOrd: number[]; dOrd: number[] };
 
@@ -114,6 +116,27 @@ export function buildTrend(
   return { start, end, weeks, months, days, series, withTop };
 }
 
+/** The six most-ordered named bundles of each family, with their orders per day. "Non Bundle" and blanks are not bundles. */
+export function topBundles(
+  data: Array<{ d: string; family: string; bundle: string; ord: number }>,
+  days: string[],
+): NonNullable<FamilyTrend["bundles"]> {
+  const at = new Map(days.map((d, i) => [d, i]));
+  const by = new Map<string, Map<string, { total: number; dOrd: number[] }>>();
+  for (const r of data) {
+    const i = at.get(r.d);
+    if (i === undefined || !r.family || !r.bundle || /^non bundle$/i.test(r.bundle)) continue;
+    const m = by.get(r.family) ?? by.set(r.family, new Map()).get(r.family)!;
+    const b = m.get(r.bundle) ?? m.set(r.bundle, { total: 0, dOrd: days.map(() => 0) }).get(r.bundle)!;
+    b.total += r.ord;
+    b.dOrd[i] += r.ord;
+  }
+  const out: NonNullable<FamilyTrend["bundles"]> = {};
+  for (const [f, m] of by)
+    out[f] = [...m].sort((a, b) => b[1].total - a[1].total || (a[0] < b[0] ? -1 : 1)).slice(0, 6).map(([name, b]) => ({ name, total: b.total, dOrd: b.dOrd }));
+  return out;
+}
+
 /**
  * The trend for one team lead ("" = company) or, with `sales`, one rep's book (a name, or "team:<lead>" for a whole team), read
  * from the drill cache or built from Cube. Also called by the engine's pre-warm.
@@ -125,7 +148,7 @@ export async function trendFor(ctx: any, teamLead?: string, sales?: string): Pro
     const scopeLead = sales && isTeamScope(sales) ? teamOf(sales) : teamLead;
     const rep = sales && !isTeamScope(sales) ? sales : "";
     const lead = scopeLead && !isCompanyLead(scopeLead) ? scopeLead : "";
-    const key = (viewerCfgKey(ctx) ?? "") + `ftrend3|${end}|${lead}${rep ? `|rep:${rep}` : ""}`;
+    const key = (viewerCfgKey(ctx) ?? "") + `ftrend4|${end}|${lead}${rep ? `|rep:${rep}` : ""}`;
     const hit: string | null = await ctx.runQuery(internal.ingest.getCache, { key });
     if (hit) return JSON.parse(hit);
     const filters: any[] = lead ? [eq(`${O}.team_lead`, lead)] : [];
@@ -150,6 +173,25 @@ export async function trendFor(ctx: any, teamLead?: string, sales?: string): Pro
       rev: num(r, "rev"),
     }));
     const result = buildTrend(data, start, end);
+    // Top bundles per family. Own query: an engine ahead of the Cube model (no bundle rollup yet) must still return the trend.
+    try {
+      const O2 = "order_tests";
+      const brows = await cubeRows(
+        {
+          measures: [`${O2}.orders`],
+          dimensions: [`${O2}.product_family`, `${O2}.bundle_name`],
+          timeDimensions: orderDays(start, end, "day"),
+          filters,
+        },
+        { [`${O2}.orders`]: "ord", [`${O2}.product_family`]: "family", [`${O2}.bundle_name`]: "bundle", [`${O}.order_date`]: "d" },
+      );
+      result.bundles = topBundles(
+        brows.map(r => ({ d: String(r.d ?? ""), family: String(r.family ?? "").trim(), bundle: String(r.bundle ?? "").trim(), ord: Number(r.ord) || 0 })),
+        result.days,
+      );
+    } catch (e) {
+      console.warn("family trend: bundle names unavailable:", (e as Error).message);
+    }
     await ctx.runMutation(internal.ingest.putCache, { key, payload: JSON.stringify(result) });
     return result;
 }
