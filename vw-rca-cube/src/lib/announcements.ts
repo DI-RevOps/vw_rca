@@ -50,6 +50,21 @@ export const ANNOUNCEMENTS: Announcement[] = [
     ],
   },
   {
+    id: "family-trend-compare",
+    date: "2026-12-05",
+    pages: ["overview", "rep"],
+    title: "Product family trend: inline, compare two families, cumulative",
+    summary: "The trend chart on the product family cards no longer pops up. It opens between the cards and the scorecard, and can show two families on one chart, as a running total, or lined up by weeks since launch.",
+    points: [
+      "Click the chart icon on a card to add that family to the chart, and the icon on a second card to compare them. A third pick replaces the oldest. Remove a family with the × on its chip. Clicking the card itself still scopes the scorecard to that family.",
+      "The Weekly / Monthly switch is still there, with a new Per week / Cumulative switch for the running total since the family started selling. The two families have different line styles as well as colours.",
+      "With two families, Orders puts them on one axis and % of peak (% of total when cumulative) sets each against its own best, so you can compare shapes when one is much bigger.",
+      "Two Baselines line up by weeks since launch: week 0 is each one's launch week (the relaunch week for a relaunched test), so you can compare, say, week 2 of each directly. A Calendar switch brings the dates back, and a later launch simply has a shorter line.",
+      "A single family keeps its launch and relaunch markers, its status line and the Zoomers most often ordered with it.",
+      "The same chart is on the product family cards in the rep view, for your own book (a team lead sees their team; a client account manager sees their reps).",
+    ],
+  },
+  {
     id: "overview-map-cohort-hover",
     date: "2026-12-03",
     pages: ["overview"],
