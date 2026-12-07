@@ -36,6 +36,18 @@ export const FZ_OVERVIEW_ANNOUNCEMENT_ID = "fz-cross-sell-overview";
 
 export const ANNOUNCEMENTS: Announcement[] = [
   {
+    id: "overdue-and-counts-agree",
+    date: "2026-12-07",
+    pages: ["overview", "rep"],
+    title: "Buying clinics overdue now matches the flag; clinic counts agree across the Overview",
+    summary: "The Overview's Buying clinics overdue tile and the rep view's headline now count the clinics that carry the Buying Overdue flag, and the Overview's counts no longer change from one tab to the next.",
+    points: [
+      "Buying clinics overdue counts existing clinics, not yet churned, whose time since the last order is at least 3× their usual gap between orders. That is the Buying Overdue flag on the clinic list, so the tile, the rep view's headline and the list now show the same clinics. It used to count every clinic that was 5+ days since its last order, which is the wider Call first pool.",
+      "The rep view's \"Start with\" name is now the biggest clinic with that flag. The Call first list itself is unchanged: 5+ days since the last order, not churned.",
+      "On the Overview, the cohort cards, the clinics in Team performance and the map now include every clinic in the book, as the scorecard does, so \"Churned\" and the others no longer shrink on a short tab. A new clinic counts in a tab only once its first order is on or before the tab's last day.",
+    ],
+  },
+  {
     id: "overview-map-cohort-hover",
     date: "2026-12-07",
     pages: ["overview"],

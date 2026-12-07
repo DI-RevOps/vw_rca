@@ -808,7 +808,7 @@ export function ExecutiveView({
             rule
             name="Buying clinics overdue"
             value={sc.overdue !== null ? int(sc.overdue) : "—"}
-            sub="past their usual reorder, not yet churned"
+            sub="3× past their usual gap between orders, not yet churned (the Buying Overdue flag)"
             color={sc.overdue ? BAD : undefined}
             dot={sc.overdue ? BAD : GOOD}
           />
