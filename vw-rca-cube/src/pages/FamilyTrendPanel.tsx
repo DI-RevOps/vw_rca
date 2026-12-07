@@ -3,6 +3,7 @@ import { api } from "@/lib/api";
 import { useRcaAction } from "@/lib/rca";
 import { pw } from "./gatePw";
 import { familyMarkers, KeyFacts, weeklyFacts, StatusPill, statusSentence, useVersions, VersionPanel } from "./FamilyVersions";
+import { pct as shareText, type FamilyMix } from "@/lib/coupon";
 import "./exec.css";
 
 const BAD = "var(--vw-error)";
@@ -32,8 +33,12 @@ const WITH_STYLE = [
  * add a family to it (a third replaces the oldest); a family on its own also gets the "ordered with" overlays. It does not
  * follow the period tabs. Used by the Overview (`teamLead`) and the Rep View (`sales`).
  */
-export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver }: {
+export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver, mix, mixLabel }: {
   families: string[];
+  /** Each family's orders in the period selected on the page: bundle / not bundle and coupon (src/lib/coupon.ts familyMix). */
+  mix?: Record<string, FamilyMix | null>;
+  /** The selected period's name, e.g. "This month · Dec 1 – Dec 7". */
+  mixLabel?: string;
   onToggle: (family: string) => void;
   onClose: () => void;
   teamLead?: string;
@@ -157,6 +162,28 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver }
           <button type="button" className="ev-modal-x" onClick={onClose} aria-label="Close the trend">×</button>
         </div>
       </div>
+      {mix && mixLabel && families.some(f => mix[f]) ? (
+        <div className="fv-mix" role="group" aria-label={`Order mix in ${mixLabel}`}>
+          <div className="fv-mix-k">Orders in {mixLabel}</div>
+          {families.map(f => {
+            const m = mix[f];
+            if (!m) return <div key={f} className="fv-mix-row"><b>{f}</b><span>no orders in this period</span></div>;
+            return (
+              <div key={f} className="fv-mix-row">
+                <b>{f}</b>
+                <span><b>{int(m.orders)}</b> orders</span>
+                {m.bundle && m.notBundle ? (
+                  <>
+                    <span title={`${int(m.bundle.n)} of ${int(m.orders)} orders held a bundle`}><b>{int(m.bundle.n)}</b> bundle ({shareText(m.bundle.share)})</span>
+                    <span title={`${int(m.notBundle.n)} of ${int(m.orders)} orders held no bundle`}><b>{int(m.notBundle.n)}</b> not bundle ({shareText(m.notBundle.share)})</span>
+                  </>
+                ) : null}
+                {m.coupon ? <span title={`${int(m.coupon.n)} of ${int(m.orders)} orders used a coupon`}><b>{int(m.coupon.n)}</b> coupon ({shareText(m.coupon.share)})</span> : null}
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
 
       <div className="ev-trchips" role="group" aria-label="Families on the chart">
         {lines.map(p => (

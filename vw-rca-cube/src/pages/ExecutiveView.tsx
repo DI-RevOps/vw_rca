@@ -9,7 +9,7 @@ import { overviewTourAvailable, startOverviewTour } from "@/lib/usertour";
 import { MomentumTile } from "./MomentumTile";
 import { tileMark, useVersions, versionBadge } from "./FamilyVersions";
 import { TrendPanel } from "./FamilyTrendPanel";
-import { couponRead, pct as couponPct } from "@/lib/coupon";
+import { couponRead, familyMix, pct as couponPct } from "@/lib/coupon";
 import { BothMark, TouchCell, TouchDetail, useRepTouches } from "./TeamTouches";
 import "./exec.css";
 
@@ -1025,7 +1025,7 @@ export function ExecutiveView({
                 </div>
               </>
             ) : null}
-            {trendFams.length ? <TrendPanel families={trendFams} onToggle={toggleTrend} onClose={() => setTrendFams([])} teamLead={teamLead} ver={ver} /> : null}
+            {trendFams.length ? <TrendPanel families={trendFams} onToggle={toggleTrend} onClose={() => setTrendFams([])} teamLead={teamLead} ver={ver} mixLabel={p.kind === "all" ? "the whole window" : p.label} mix={Object.fromEntries(trendFams.map(f => { const x = sc.families.find(r => r.family === f); return [f, x ? familyMix(x.orders, x.bundleOrders, x.couponOrders) : null]; }))} /> : null}
           </>
         </section>
       ) : null}

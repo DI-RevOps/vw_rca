@@ -29,3 +29,23 @@ test("small shares read <1%, and the share never passes 100%", () => {
   assert.equal(pct(0), "0%");
   assert.equal(couponRead(9, 4)?.share, 1);
 });
+
+import { familyMix } from "../src/lib/coupon.ts";
+
+test("family mix: bundle and not bundle add up to the orders", () => {
+  const m = familyMix(200, 74, 6)!;
+  assert.deepEqual(m.bundle, { n: 74, share: 0.37 });
+  assert.equal(m.notBundle!.n, 126);
+  assert.equal(m.bundle!.n + m.notBundle!.n, m.orders);
+  assert.ok(Math.abs(m.bundle!.share + m.notBundle!.share - 1) < 1e-9);
+  assert.deepEqual(m.coupon, { n: 6, share: 0.03 });
+});
+
+test("family mix: a missing count is left out, not shown as zero; no orders shows nothing", () => {
+  const m = familyMix(50, undefined, null)!;
+  assert.equal(m.bundle, null);
+  assert.equal(m.notBundle, null);
+  assert.equal(m.coupon, null);
+  assert.equal(familyMix(0, 0, 0), null);
+  assert.equal(familyMix(10, 30, 0)!.bundle!.n, 10); // never more bundle orders than orders
+});

@@ -12,7 +12,7 @@ import { CohortFlow } from "./CohortFlow";
 import { LaunchTracker } from "./LaunchTracker";
 import { useVersions, VersionPanel, versionBadge } from "./FamilyVersions";
 import { TrendPanel } from "./FamilyTrendPanel";
-import { couponRead, pct as couponPct } from "@/lib/coupon";
+import { couponRead, familyMix, pct as couponPct } from "@/lib/coupon";
 import { LineChart as LineChartIcon } from "lucide-react";
 import { useMutation, useQuery } from "convex/react";
 import { useRcaQuery, useRcaAction } from "@/lib/rca";
@@ -2690,7 +2690,12 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
               </div>
             </>
           ) : null}
-          {trendFams.length ? <TrendPanel families={trendFams} onToggle={toggleTrend} onClose={() => setTrendFams([])} sales={sales} ver={ver} /> : null}
+          {trendFams.length ? <TrendPanel families={trendFams} onToggle={toggleTrend} onClose={() => setTrendFams([])} sales={sales} ver={ver} mixLabel={periodLabel} mix={Object.fromEntries(trendFams.map(f => {
+            // The family's orders in the selected period, and how many of them held a bundle or used a coupon (leadFamilies rows).
+            const row = (fams?.all ?? []).find((x: Fam) => x.family === f) as Fam | undefined;
+            const bundleRow = (fams?.bundle ?? []).find((x: Fam) => x.family === f) as Fam | undefined;
+            return [f, row ? familyMix(row.orders, fams?.bundle ? bundleRow?.orders ?? 0 : null, row.couponOrders) : null];
+          }))} /> : null}
           {scoped && ver.byFamily.get(family) ? <VersionPanel b={ver.byFamily.get(family)!} /> : null}
         </>
       ) : null}
@@ -5636,7 +5641,7 @@ export type ExecScorecard = {
   /** Share of ordering clinics that ordered 2+ times. */
   repeat: { rate: number | null; n: number; of: number } | null;
   /** Product families for the window, with launch info for new releases. */
-  families: Array<{ family: string; orders: number; couponOrders?: number; expectedOrders: number; baselineOrders: number; isNew: boolean; daysLive?: number; relaunch?: boolean; start?: string }>;
+  families: Array<{ family: string; orders: number; couponOrders?: number; bundleOrders?: number; expectedOrders: number; baselineOrders: number; isNew: boolean; daysLive?: number; relaunch?: boolean; start?: string }>;
   /** Days of the book and the overall AOV against the goal's and the baseline's, whichever family the dials follow. */
   days: number;
   aov: { cur: number | null; goal: number; base: number | null };
@@ -5748,7 +5753,7 @@ export function useExecScorecard(sales: string, periodId: string | undefined, fa
     const viewRows = rows.map(r => ({ ...r, cells: r.cells.map(viewCell) }));
     const families = ((fams?.all ?? []) as Fam[])
       .filter(f => f.family !== "Unmapped" && f.family !== NON_ZOOMER)
-      .map(f => ({ family: f.family, orders: f.orders, couponOrders: f.couponOrders, expectedOrders: f.expectedOrders, baselineOrders: f.baselineOrders ?? 0, isNew: launchOf.get(f.family)?.isNew === true, daysLive: launchOf.get(f.family)?.daysLive, relaunch: launchOf.get(f.family)?.relaunch === true, start: launchOf.get(f.family)?.firstOrder }));
+      .map(f => ({ family: f.family, orders: f.orders, couponOrders: f.couponOrders, bundleOrders: fams?.bundle ? ((fams.bundle as Fam[]).find(b => b.family === f.family)?.orders ?? 0) : undefined, expectedOrders: f.expectedOrders, baselineOrders: f.baselineOrders ?? 0, isNew: launchOf.get(f.family)?.isNew === true, daysLive: launchOf.get(f.family)?.daysLive, relaunch: launchOf.get(f.family)?.relaunch === true, start: launchOf.get(f.family)?.firstOrder }));
     return {
       ready: true as const,
       rows: viewRows,
