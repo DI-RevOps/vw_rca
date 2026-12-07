@@ -162,29 +162,6 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver, 
           <button type="button" className="ev-modal-x" onClick={onClose} aria-label="Close the trend">×</button>
         </div>
       </div>
-      {mix && mixLabel && families.some(f => mix[f]) ? (
-        <div className="fv-mix" role="group" aria-label={`Order mix in ${mixLabel}`}>
-          <div className="fv-mix-k">Orders in {mixLabel}</div>
-          {families.map(f => {
-            const m = mix[f];
-            if (!m) return <div key={f} className="fv-mix-row"><b>{f}</b><span>no orders in this period</span></div>;
-            return (
-              <div key={f} className="fv-mix-row">
-                <b>{f}</b>
-                <span><b>{int(m.orders)}</b> orders</span>
-                {m.bundle && m.notBundle ? (
-                  <>
-                    <span title={`${int(m.bundle.n)} of ${int(m.orders)} orders held a bundle`}><b>{int(m.bundle.n)}</b> bundle ({shareText(m.bundle.share)})</span>
-                    <span title={`${int(m.notBundle.n)} of ${int(m.orders)} orders held no bundle`}><b>{int(m.notBundle.n)}</b> not bundle ({shareText(m.notBundle.share)})</span>
-                  </>
-                ) : null}
-                {m.coupon ? <span title={`${int(m.coupon.n)} of ${int(m.orders)} orders used a coupon`}><b>{int(m.coupon.n)}</b> coupon ({shareText(m.coupon.share)})</span> : null}
-              </div>
-            );
-          })}
-        </div>
-      ) : null}
-
       <div className="ev-trchips" role="group" aria-label="Families on the chart">
         {lines.map(p => (
           <span key={p.family} className="ev-trchip" style={{ borderColor: p.style.color }}>
@@ -207,6 +184,16 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver, 
                 <b>{data && p.sr ? `${two ? `${p.family}: ` : ""}${int(p.total)} orders ${p.from > 0 ? "since it started" : "this year"}${lastFull ? ` · ${int(lastFull.raw)} last full ${g}` : ""}` : " "}</b>
                 <StatusPill family={p.family} v={ver} />
               </div>
+              {(() => {
+                const m = mix?.[p.family];
+                if (!m || !mixLabel) return null;
+                const parts = [
+                  m.bundle ? `${int(m.bundle.n)} bundle orders (${shareText(m.bundle.share)})` : "",
+                  m.coupon ? `${int(m.coupon.n)} coupon orders (${shareText(m.coupon.share)})` : "",
+                ].filter(Boolean);
+                if (!parts.length) return null;
+                return <div className="fv-headline fv-headline-mix" title={`Of ${int(m.orders)} orders in ${mixLabel}`}><b>{parts.join(" · ")}<span> in {mixLabel}</span></b></div>;
+              })()}
               {sentence ? <div className="fv-sentence">{sentence}</div> : null}
             </div>
           );
