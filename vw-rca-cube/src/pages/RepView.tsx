@@ -1002,7 +1002,8 @@ function TodayTab({
   onOpenClinic: (clinic: string) => void;
   onScorecard: () => void;
 }) {
-  const first = b.callFirst[0];
+  // The headline's "Start with" is the biggest clinic that carries the Buying Overdue flag, so the name and the count agree.
+  const first = b.overdueFirst ?? null;
   const f = b.funnel;
   const [fl, setFl] = useState<{ label: string; ids: string[] } | null>(null);
   const flQ = useRcaQuery(api.repView.rowsByFocus, fl && fl.ids.length ? { password: pw(), periodId: listPeriod, sales, focus: `ids:${fl.ids.join(",")}` } : "skip");
@@ -1027,7 +1028,7 @@ function TodayTab({
       </div>
       <h1 className="rv-h1">
         {b.overdueCount
-          ? `${b.overdueCount} clinic${b.overdueCount === 1 ? " is" : "s are"} past their usual reorder.${first ? ` Start with ${first.name}.` : ""}`
+          ? `${b.overdueCount} clinic${b.overdueCount === 1 ? " is" : "s are"} past their usual reorder (3× their usual gap).${first ? ` Start with ${first.name}.` : ""}`
           : "Every regular clinic is ordering on its usual rhythm."}
       </h1>
       {agenda}

@@ -18,6 +18,7 @@ import { newClinicPace } from "./newPace";
 import { ACTIVE_COHORTS, calibrate } from "./lifecycle";
 import { addDays, diffDays, dow, eachDay, periodDefs, weekStart } from "./dateUtils";
 import { scopedQuery } from "./gated";
+import { FLAG } from "./flags";
 
 const TENURE_DATA_START = "2025-01-01";
 const LOW_AOV = 400;
@@ -427,7 +428,14 @@ export const book = scopedQuery({
           x.r.health.find(h => !/high ticket/i.test(h)) ??
           ((x.last ?? 0) >= 21 ? "Gone quiet" : "Buying overdue"),
       }));
-    const overdueCount = callFirstPool.length;
+    // "Buying clinics overdue" is the Buying Overdue flag (analytics/flags.ts isBuyingOverdue: business days since the last order is at least 3x
+    // the clinic's usual gap), on existing clinics that have not churned, so the Overview tile, the rep view's headline and the flag on the
+    // clinic list all count the same clinics. The Call-first list is a wider pool (5+ days since the last order) and keeps its own count.
+    const overdueRows = existing
+      .filter(r => !isChurned(r) && r.health.includes(FLAG.BUYING_OVERDUE))
+      .sort((a, b) => b.expected - a.expected || (since(cutoff, b.lastOrderAllTime) ?? 0) - (since(cutoff, a.lastOrderAllTime) ?? 0));
+    const overdueCount = overdueRows.length;
+    const overdueFirst = overdueRows[0] ? { clinic: overdueRows[0].clinic, name: overdueRows[0].name } : null;
 
     // Effort: touched in the last 14 days vs reordered after that touch.
     const t14 = addDays(cutoff, -13);
@@ -659,6 +667,7 @@ export const book = scopedQuery({
       stuckMax,
       callFirst,
       overdueCount,
+      overdueFirst,
       healthTags,
       pstatusTags,
       healthCounts: Object.entries(healthCounts),

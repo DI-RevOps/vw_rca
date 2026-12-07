@@ -989,7 +989,7 @@ async function searchClinics(ctx: QueryCtx, term: string, sales?: string) {
       churned: "Churned clinics",
       new: "New clinics (still ordering)",
       retained_top20: "Active top-20% clinics",
-      retained_rest: "Active — everyone else",
+      retained_rest: "Active — rest",
       lapsing: "Lapsing clinics (late against their own rhythm)",
       reactivated: "Reactivated clinics",
     };
