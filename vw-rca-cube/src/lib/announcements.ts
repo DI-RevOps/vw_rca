@@ -57,6 +57,7 @@ export const ANNOUNCEMENTS: Announcement[] = [
       "Six cards sit above the map: Active top 20%, Active rest, Active lapsing, New, Reactivated and Churned. Each shows the clinics in that cohort, their revenue, and how many states and reps they spread across. A clinic's cohort is its own label (Top 20% is the company's list), so nothing is recalculated per rep.",
       "Click a card and the map shows only that cohort, Team performance lists only the reps that have clinics in it (most first, each on those clinics' revenue against their own goals), and the clinics open in the same clinic list used elsewhere, below. Click the card again, or the chip beside the switch, to clear it.",
       "Click a rep in Team performance and the cards, the map and the hover all show only that rep's clinics, with the states they sell into. Pick a cohort as well to list that rep's clinics in it.",
+      "Click a state on the map and the cohort cards, the rep list and the clinic list narrow to the clinics in that state (a chip beside the switch clears it). It combines with a cohort and a rep, so you can see, for example, one rep's Active top 20% clinics in Texas. The hover still shows the state's detail.",
       "The Gap / Share switch changes what the colours mean: the revenue gap against goal, or each state's part of the chosen cohort's revenue (of all clinics' revenue when no cohort is picked). Hover a state for its revenue by cohort, revenue by RSM, the Zoomer orders and the Baseline test orders.",
     ],
   },

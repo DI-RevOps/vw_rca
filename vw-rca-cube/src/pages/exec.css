@@ -186,7 +186,8 @@
 .ev-mapseg button { font-size: 12px; padding: 5px 10px; border: 0; background: var(--vw-white); color: var(--text-secondary); cursor: pointer; }
 .ev-mapseg button + button { border-left: 1px solid var(--vw-gray-10); }
 .ev-mapseg button.on { background: var(--vw-blue); color: var(--vw-white); }
-.ev-tile.hov { cursor: default; }
+.ev-tile.hov { cursor: pointer; }
+.ev-tile.on { outline: 2px solid var(--vw-blue); outline-offset: 1px; }
 .ev-tile.hov:hover { outline: 2px solid var(--vw-blue); outline-offset: 0; }
 .ev-tip { position: fixed; z-index: 60; background: var(--vw-white); border: 1px solid var(--vw-gray-10); border-radius: 8px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16); padding: 12px 14px; pointer-events: none; font-size: 12px; color: var(--text-primary); max-height: calc(100vh - 16px); overflow: hidden; }
 .ev-tip-title { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }

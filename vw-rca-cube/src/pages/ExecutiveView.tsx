@@ -479,6 +479,9 @@ export function ExecutiveView({
   // A rep picked in "Team performance" narrows the map to that rep's clinics (the states they sell into).
   const [selRep, setSelRep] = useState<string | null>(null);
   useEffect(() => { setSelRep(null); }, [teamLead, p.id]);
+  // A state clicked on the map narrows the cohort cards, Team performance and the clinic list to the clinics in that state.
+  const [selState, setSelState] = useState<string | null>(null);
+  useEffect(() => { setSelState(null); }, [teamLead, p.id]);
   const [tip, setTip] = useState<{ code: string; x: number; y: number } | null>(null);
   // The Zoomer / Baseline mix comes from Cube, so it is only fetched once someone hovers the map (then kept for the period).
   const runMix = useRcaAction(api.geo.stateMixAction);
@@ -560,6 +563,7 @@ export function ExecutiveView({
   const cohortStat: Record<string, CStat> = {};
   const repSlice = new Map<string, Slice>();
   for (const g of geoFull) {
+    if (selState && !(g.kind === "state" && g.code === selState)) continue; // country rows can share a code with a state (CA, DE, PA…)
     for (const m of g.rsms ?? []) {
       for (const [k, sl] of Object.entries(m.cohorts ?? {})) {
         if (!(sl.clinics > 0)) continue;
@@ -569,7 +573,7 @@ export function ExecutiveView({
           if (g.kind === "state") st.states.add(g.code);
           if (m.name !== "—") st.reps.add(m.name); // "—" is the clinics with no rep, not a rep
         }
-        if (k === mapCohort) {
+        if (k === mapCohort || (mapCohort === "all" && selState)) {
           const cur = repSlice.get(m.name) ?? { clinics: 0, actual: 0, expected: 0, baseline: 0 };
           repSlice.set(m.name, { clinics: cur.clinics + sl.clinics, actual: cur.actual + sl.actual, expected: cur.expected + sl.expected, baseline: cur.baseline + sl.baseline });
         }
@@ -618,7 +622,7 @@ export function ExecutiveView({
   type RepRow = RepRowIn & { pc: number | null; reached: number | null };
   const repList = (reps ?? []) as RepRowIn[];
   // One cohort picked: every rep with clinics in it, ranked by how many (the spread across reps), each on the cohort's own figures.
-  const repRows: RepRow[] = mapCohort === "all"
+  const repRows: RepRow[] = mapCohort === "all" && !selState
     ? repList
         .filter(r => refOf(r) > 0)
         .map(r => ({ ...r, pc: ((r.actual - refOf(r)) / refOf(r)) * 100, reached: (r.actual / (refOf(r) * wScale)) * 100 }))
@@ -630,10 +634,10 @@ export function ExecutiveView({
           const ref = refOf(sl);
           return [{ ...r, actual: sl.actual, expected: sl.expected, baseline: sl.baseline, clinics: sl.clinics, pc: ref > 0 ? ((sl.actual - ref) / ref) * 100 : null, reached: ref > 0 ? (sl.actual / (ref * wScale)) * 100 : null }];
         })
-        .sort((a, b) => b.clinics - a.clinics || (b.pc ?? -1e9) - (a.pc ?? -1e9));
+        .sort((a, b) => (mapCohort === "all" ? 0 : b.clinics - a.clinics) || (b.pc ?? -1e9) - (a.pc ?? -1e9));
   // The clinic list behind the picked cohort (and rep): the clinics with that label, from the engine, narrowed to the rep when one is picked.
   const cohortQ = useRcaQuery(api.geo.cohortClinics, mapCohort !== "all" ? { password: pw(), periodId: p.id, teamLead: teamLead || undefined } : "skip");
-  const cohortIds = mapCohort !== "all" && cohortQ?.ready ? cohortQ.clinics.filter(c => c.cohort === mapCohort && (!selRep || c.sales === selRep)).map(c => c.clinic) : null;
+  const cohortIds = mapCohort !== "all" && cohortQ?.ready ? cohortQ.clinics.filter(c => c.cohort === mapCohort && (!selRep || c.sales === selRep) && (!selState || c.state === selState)).map(c => c.clinic) : null;
 
   const signals = ((feed?.items ?? []) as Feed[])
     .filter(i => i.tone === "alert" || i.tone === "good")
@@ -835,6 +839,7 @@ export function ExecutiveView({
             </div>
             <div className="ev-mapctl">
               {mapCohort !== "all" ? <button type="button" className="ev-repchip" onClick={() => setMapCohort("all")} title="Show every cohort again">{COHORTS[mapCohort]} ✕</button> : null}
+              {selState ? <button type="button" className="ev-repchip" onClick={() => setSelState(null)} title="Show every state again">{selState} ✕</button> : null}
               {selRep ? <button type="button" className="ev-repchip" onClick={() => setSelRep(null)} title="Show every rep again">{selRep} ✕</button> : null}
               <div className="ev-mapseg" role="group" aria-label="Map shows">
                 <button type="button" className={mapMode === "gap" ? "on" : ""} onClick={() => setMapMode("gap")}>Gap</button>
@@ -853,7 +858,7 @@ export function ExecutiveView({
                   title={on ? "Click to show every cohort again" : `Show only ${l.toLowerCase()} on the map and in Team performance, and list their clinics below`}>
                   <span className="top"><span>{l}</span><i className="dot" style={{ background: dot }} /></span>
                   <b>{int(st?.clinics ?? 0)}</b>
-                  <span className="sub">{st ? `${plain(st.actual)} · ${st.states.size} state${st.states.size === 1 ? "" : "s"}${selRep ? "" : ` · ${st.reps.size} rep${st.reps.size === 1 ? "" : "s"}`}` : selRep ? "none of this rep's" : "none"}</span>
+                  <span className="sub">{st ? `${plain(st.actual)}${selState ? ` · ${selState}` : ` · ${st.states.size} state${st.states.size === 1 ? "" : "s"}`}${selRep ? "" : ` · ${st.reps.size} rep${st.reps.size === 1 ? "" : "s"}`}` : selRep ? "none of this rep's" : selState ? `none in ${selState}` : "none"}</span>
                 </button>
               );
             })}
@@ -868,7 +873,10 @@ export function ExecutiveView({
               return (
                 <div
                   key={code}
-                  className={`ev-tile${known ? " hov" : ""}`}
+                  className={`ev-tile${known ? " hov" : ""}${selState === code ? " on" : ""}`}
+                  role={known ? "button" : undefined}
+                  aria-pressed={known ? selState === code : undefined}
+                  onClick={known ? () => setSelState(cur => (cur === code ? null : code)) : undefined}
                   style={{ gridColumn: c + 1, gridRow: r + 1, ...style }}
                   onMouseEnter={known ? e => { setWantMix(true); setTip({ code, x: e.clientX, y: e.clientY }); } : undefined}
                   onMouseMove={known ? e => setTip({ code, x: e.clientX, y: e.clientY }) : undefined}
@@ -895,7 +903,7 @@ export function ExecutiveView({
         {repRows.length ? (
           <div className="ev-card ev-team" data-tour="ov-team">
             <div className="ev-sectitle">Team performance</div>
-            <div className="ev-note" style={{ marginTop: 4, maxWidth: 640 }}>Revenue against each rep's own {refName}, {tab.label.toLowerCase()} ({shortDate(p.start)} – {shortDate(p.end)}). Bars run to ±50% of the {refName} to date{el ? "" : "; the figure is the share of the whole period's " + refName + " reached"}. Click a rep to filter the map and the cohort cards to them. Pick a cohort above the map to list only the reps with clinics in it; the cohort is the company's, not recalculated per rep. Calls and meetings are the rep's whole book, with ▲ ▼ ▬ against the same number of business days just before the window; the arrow by the name is both together.</div>
+            <div className="ev-note" style={{ marginTop: 4, maxWidth: 640 }}>Revenue against each rep's own {refName}, {tab.label.toLowerCase()} ({shortDate(p.start)} – {shortDate(p.end)}). Bars run to ±50% of the {refName} to date{el ? "" : "; the figure is the share of the whole period's " + refName + " reached"}. Click a rep to filter the map and the cohort cards to them; click a state on the map to list only the reps with clinics there. Pick a cohort above the map to list only the reps with clinics in it; the cohort is the company's, not recalculated per rep. Calls and meetings are the rep's whole book, with ▲ ▼ ▬ against the same number of business days just before the window; the arrow by the name is both together.</div>
             <div className="ev-team-scroll">
             <div className="ev-team-head"><div>Rep</div><div className="r">Clinics</div><div className="r" title="Calls logged on the rep's clinics in this window. The arrow compares them with the same number of business days just before the window.">Calls</div><div className="r" title="Meetings logged on the rep's clinics in this window. The arrow compares them with the same number of business days just before the window.">Meetings</div><div>Against {refName}</div><div style={{ textAlign: "right" }}>{el ? `vs ${refName}` : "of period"}</div></div>
             {repRows.map(r => {
@@ -931,10 +939,10 @@ export function ExecutiveView({
 
       {mapCohort !== "all" ? (
         <div className="ev-list" data-tour="ov-cohort-list">
-          {cohortIds === null ? <div className="ev-note">Loading the clinics…</div> : cohortIds.length === 0 ? <div className="ev-note">No {COHORTS[mapCohort].toLowerCase()} clinics{selRep ? ` for ${selRep}` : ""} in this window.</div> : (
+          {cohortIds === null ? <div className="ev-note">Loading the clinics…</div> : cohortIds.length === 0 ? <div className="ev-note">No {COHORTS[mapCohort].toLowerCase()} clinics{selRep ? ` for ${selRep}` : ""}{selState ? ` in ${selState}` : ""} in this window.</div> : (
             <ExecClinicList
-              key={`cohort:${mapCohort}:${selRep ?? ""}`}
-              sel={{ key: `cohort:${mapCohort}:${selRep ?? ""}`, label: `${COHORTS[mapCohort]}${selRep ? ` · ${selRep}` : ""} · ${cohortIds.length} clinics`, ids: cohortIds, tone: "act" }}
+              key={`cohort:${mapCohort}:${selRep ?? ""}:${selState ?? ""}`}
+              sel={{ key: `cohort:${mapCohort}:${selRep ?? ""}:${selState ?? ""}`, label: `${COHORTS[mapCohort]}${selRep ? ` · ${selRep}` : ""}${selState ? ` · ${selState}` : ""} · ${cohortIds.length} clinics`, ids: cohortIds, tone: "act" }}
               sales={scope}
               periodId={p.id}
               onClose={() => setMapCohort("all")}

@@ -258,12 +258,12 @@ export const geoSummary = scopedQuery({
  */
 export const cohortClinics = scopedQuery({
   args: { periodId: v.string(), teamLead: v.optional(v.string()), sales: v.optional(v.string()) },
-  handler: async (ctx, args): Promise<{ ready: boolean; clinics: Array<{ clinic: string; cohort: string; sales: string }> }> => {
+  handler: async (ctx, args): Promise<{ ready: boolean; clinics: Array<{ clinic: string; cohort: string; sales: string; state: string }> }> => {
     const res = await drill(ctx, { periodId: args.periodId, lens: "total", unlimited: true, keepBaselined: true, teamLead: args.teamLead, sales: args.sales });
     const cfg = await loadCfg(ctx);
     if (!res.ready || !cfg) return { ready: false, clinics: [] };
     const tabEnd = periodRange(args.periodId, cfg.currentStart, cfg.currentEnd).end;
-    return { ready: true, clinics: res.rows.filter(r => inTab(r, tabEnd)).map(r => ({ clinic: r.clinic, cohort: r.cohort, sales: (r.sales ?? "—").trim() || "—" })) };
+    return { ready: true, clinics: res.rows.filter(r => inTab(r, tabEnd)).map(r => ({ clinic: r.clinic, cohort: r.cohort, sales: (r.sales ?? "—").trim() || "—", state: (g => (g.kind === "state" ? g.code : ""))(geoKeyOf(r)) })) };
   },
 });
 
