@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { LineChart as LineChartIcon } from "lucide-react";
 import { api } from "@/lib/api";
 import { useRcaAction, useRcaQuery } from "@/lib/rca";
@@ -9,7 +9,7 @@ import { overviewTourAvailable, startOverviewTour } from "@/lib/usertour";
 import { MomentumTile } from "./MomentumTile";
 import { tileMark, useVersions, versionBadge } from "./FamilyVersions";
 import { TrendPanel } from "./FamilyTrendPanel";
-import { BothMark, TouchCell, useRepTouches } from "./TeamTouches";
+import { BothMark, TouchCell, TouchDetail, useRepTouches } from "./TeamTouches";
 import "./exec.css";
 
 /** The slice of a bridge period this view reads. */
@@ -847,9 +847,9 @@ export function ExecutiveView({
               const w = (Math.min(Math.abs(r.pc), 50) / 50) * 50;
               const pos = r.pc >= 0;
               return (
+                <Fragment key={r.name}>
                 <div
                   className={`ev-team-row clickable${selRep === r.name ? " on" : ""}`}
-                  key={r.name}
                   role="button"
                   tabIndex={0}
                   aria-pressed={selRep === r.name}
@@ -864,6 +864,8 @@ export function ExecutiveView({
                   <div className="ev-bar"><div className="mid" /><div className="fill" style={{ left: `${pos ? 50 : 50 - w}%`, width: `${w}%`, background: tone(r.pc) }} /></div>
                   <div className="pc" style={{ color: tone(r.pc) }}>{el ? `${pos ? "+" : "-"}${Math.abs(r.pc).toFixed(1)}%` : pct(r.reached)}</div>
                 </div>
+                {selRep === r.name ? <TouchDetail name={r.name} x={touches?.reps[r.name]} t={touches} /> : null}
+                </Fragment>
               );
             })}
             </div>

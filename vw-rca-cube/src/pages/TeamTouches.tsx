@@ -5,7 +5,7 @@ import { pw } from "./gatePw";
 
 /** Calls and meetings per rep for the Overview's Team performance rows (analytics/repTouches.ts). */
 export type RepTouch = { calls: number; meetings: number; prevCalls: number; prevMeetings: number };
-export type RepTouches = { days: number; prevStart: string; prevEnd: string; reps: Record<string, RepTouch> };
+export type RepTouches = { days: number; start: string; end: string; prevStart: string; prevEnd: string; reps: Record<string, RepTouch> };
 
 /** The touches of every rep in the scope for a period; null while loading or when the data service cannot answer (the cells then show a dash). */
 export function useRepTouches(periodId: string, teamLead?: string): RepTouches | null {
@@ -15,8 +15,8 @@ export function useRepTouches(periodId: string, teamLead?: string): RepTouches |
     let live = true;
     setData(null);
     run({ password: pw(), periodId, ...(teamLead ? { teamLead } : {}) })
-      .then(r => { const x = r as { ready: boolean; days?: number; prevStart?: string; prevEnd?: string; reps: Record<string, RepTouch> }; // An engine older than this page answers in another shape (no prevStart): show nothing rather than wrong numbers.
-      if (live && x.ready && x.prevStart) setData({ days: x.days ?? 1, prevStart: x.prevStart ?? "", prevEnd: x.prevEnd ?? "", reps: x.reps }); })
+      .then(r => { const x = r as { ready: boolean; days?: number; start?: string; end?: string; prevStart?: string; prevEnd?: string; reps: Record<string, RepTouch> }; // An engine older than this page answers in another shape (no prevStart): show nothing rather than wrong numbers.
+      if (live && x.ready && x.prevStart) setData({ days: x.days ?? 1, start: x.start ?? "", end: x.end ?? "", prevStart: x.prevStart ?? "", prevEnd: x.prevEnd ?? "", reps: x.reps }); })
       .catch(() => { if (live) setData(null); });
     return () => { live = false; };
   }, [run, periodId, teamLead]);
@@ -72,4 +72,36 @@ export function BothMark({ x, t }: { x: RepTouch | undefined; t: RepTouches | nu
   const p = paceOf(cur, prev, t.days);
   if (p.dir === "na") return null;
   return <i className={`ev-tch ev-tch-${p.dir} ev-tboth`} title={why("Calls and meetings together", cur, prev, t, p)}>{GLYPH1[p.dir]}</i>;
+}
+
+const n1 = (n: number) => n.toLocaleString("en-US");
+
+/**
+ * The hover text of the arrows as a small table, shown under the rep that is clicked in Team performance: for calls, meetings and
+ * both, the window against the same number of business days right before it, with the pace per business day and the change.
+ */
+export function TouchDetail({ name, x, t }: { name: string; x: RepTouch | undefined; t: RepTouches | null }) {
+  if (!t) return null;
+  const r = x ?? { calls: 0, meetings: 0, prevCalls: 0, prevMeetings: 0 };
+  const cols = [
+    { label: "Calls", cur: r.calls, prev: r.prevCalls },
+    { label: "Meetings", cur: r.meetings, prev: r.prevMeetings },
+    { label: "Both", cur: r.calls + r.meetings, prev: r.prevCalls + r.prevMeetings },
+  ].map(c => ({ ...c, p: paceOf(c.cur, c.prev, t.days) }));
+  return (
+    <div className="ev-tdetail" role="region" aria-label={`${name}: calls and meetings against the business days before`}>
+      <div className="ev-tdetail-h">{name}: calls and meetings, {t.days} business days against the {t.days} before them</div>
+      <table>
+        <thead><tr><th /><th>Calls</th><th>Meetings</th><th>Both</th></tr></thead>
+        <tbody>
+          <tr><th>{t.start ? `${md(t.start)} – ${md(t.end)}` : "This window"}</th>{cols.map(c => <td key={c.label}>{n1(c.cur)}<small>{per(c.p.rate).replace("/business day", "/day")}</small></td>)}</tr>
+          <tr><th>{t.prevStart ? `${md(t.prevStart)} – ${md(t.prevEnd)}` : "Before it"}</th>{cols.map(c => <td key={c.label}>{n1(c.prev)}<small>{per(c.p.prevRate).replace("/business day", "/day")}</small></td>)}</tr>
+          <tr className="chg"><th>Change</th>{cols.map(c => (
+            <td key={c.label} className={`ev-tch-${c.p.dir}`}>{c.p.change === null ? "too few to call" : <>{GLYPH1[c.p.dir]} {sign(c.p.change)}</>}</td>
+          ))}</tr>
+        </tbody>
+      </table>
+      <div className="ev-tdetail-f">Small figures are per business day. Steady means within {Math.round(STEADY * 100)}%. A direction needs at least {MIN_PREV} in the earlier stretch. Touches count for the rep who owns the clinic.</div>
+    </div>
+  );
 }
