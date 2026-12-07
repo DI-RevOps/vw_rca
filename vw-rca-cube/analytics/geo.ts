@@ -241,6 +241,19 @@ export const geoSummary = scopedQuery({
   },
 });
 
+/**
+ * Every clinic's cohort and rep for a period (the Overview's cohort cards open the clinic list from this). The cohort is the clinic's
+ * own label, so "top 20%" is the company's list, not a rank inside a rep's book; a rep or team scope only narrows which clinics come back.
+ */
+export const cohortClinics = scopedQuery({
+  args: { periodId: v.string(), teamLead: v.optional(v.string()), sales: v.optional(v.string()) },
+  handler: async (ctx, args): Promise<{ ready: boolean; clinics: Array<{ clinic: string; cohort: string; sales: string }> }> => {
+    const res = await drill(ctx, { periodId: args.periodId, lens: "total", unlimited: true, teamLead: args.teamLead, sales: args.sales });
+    if (!res.ready) return { ready: false, clinics: [] };
+    return { ready: true, clinics: res.rows.map(r => ({ clinic: r.clinic, cohort: r.cohort, sales: (r.sales ?? "—").trim() || "—" })) };
+  },
+});
+
 /** Team leads present in the data, for the dashboard-wide filter. */
 export const teamLeads = gatedQuery({
   args: {},

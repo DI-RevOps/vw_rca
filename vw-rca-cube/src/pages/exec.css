@@ -254,3 +254,13 @@
 .ev-tdetail td.ev-tch-down { color: var(--vw-error); }
 .ev-tdetail td.ev-tch-flat, .ev-tdetail td.ev-tch-na { color: var(--text-secondary); }
 .ev-tdetail-f { margin-top: 6px; font-size: 11px; color: var(--text-tertiary); }
+/* Cohort cards inside the Revenue gap by state visual. */
+.ev-cohorts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0 14px; }
+.ev-cohort { text-align: left; border: 1px solid var(--border-subtle); border-radius: 8px; padding: 8px 10px; background: var(--surface-card); cursor: pointer; color: inherit; display: flex; flex-direction: column; gap: 2px; font: inherit; }
+.ev-cohort .top { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11px; color: var(--text-secondary); }
+.ev-cohort .top .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.ev-cohort b { font-family: var(--font-mono); font-size: 20px; font-weight: 500; line-height: 1.15; }
+.ev-cohort .sub { font-size: 10px; color: var(--text-tertiary); }
+.ev-cohort:hover { background: var(--vw-gray-02, var(--vw-paper)); }
+.ev-cohort.on { outline: 2px solid var(--vw-blue); outline-offset: -2px; background: var(--vw-blue-tint); }
+.ev-cohort:focus-visible { outline: 2px solid var(--vw-blue); outline-offset: 1px; }
