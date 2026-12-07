@@ -36,16 +36,30 @@ export const FZ_OVERVIEW_ANNOUNCEMENT_ID = "fz-cross-sell-overview";
 
 export const ANNOUNCEMENTS: Announcement[] = [
   {
+    id: "overview-map-cohort-hover",
+    date: "2026-12-07",
+    pages: ["overview"],
+    title: "Revenue gap by state: cohort cards, share view, hover detail and rep filter",
+    summary: "The map on the Overview now has a card for each clinic cohort. Click one to see where those clinics are, which reps have them, and to open them in a clinic list below the map.",
+    points: [
+      "Six cards sit above the map: Active top 20%, Active remaining 80%, Active lapsing, New, Reactivated and Churned. Each shows the clinics in that cohort, their revenue, and how many states and reps they spread across. A clinic's cohort is its own label (Top 20% is the company's list), so nothing is recalculated per rep.",
+      "Click a card and the map shows only that cohort, Team performance lists only the reps that have clinics in it (most first, each on those clinics' revenue against their own goals), and the clinics open in the same clinic list used elsewhere, below. Click the card again, or the chip beside the switch, to clear it.",
+      "Click a rep in Team performance and the cards, the map and the hover all show only that rep's clinics, with the states they sell into. Pick a cohort as well to list that rep's clinics in it.",
+      "The Gap / Share switch changes what the colours mean: the revenue gap against goal, or each state's part of the chosen cohort's revenue (of all clinics' revenue when no cohort is picked). Hover a state for its revenue by cohort, revenue by RSM, the Zoomer orders and the Baseline test orders.",
+    ],
+  },
+  {
     id: "overview-team-touches",
     date: "2026-12-07",
     pages: ["overview"],
     title: "Team performance: calls and meetings per rep",
     summary: "Each rep in Team performance now shows how many calls and meetings were logged on their clinics in the window you are looking at, with an arrow for whether that is up or down on the stretch just before it.",
     points: [
-      "The Calls and Meetings columns are the totals for the window. The arrow compares them with the same number of business days right before it: a quarter of 65 business days is set against the 65 business days before it. ▲ is up, ▼ is down and ▬ is steady, within 10%.",
+      "The Calls and Meetings columns are the totals for the window. The arrow compares them with the same number of business days right before it: a quarter of 65 business days is set against the 65 business days before it (a period still in progress is compared by the business days elapsed so far). ▲ is up, ▼ is down and ▬ is steady, within 10%.",
       "The arrow beside the rep's name is calls and meetings together, so you can see at a glance when both are falling.",
       "Hover an arrow, or click the rep, for the numbers as text: the counts for both stretches, the pace per business day and the change. When the earlier stretch had fewer than 10, no direction is shown, because it would be noise.",
       "The log records the clinic's contact, not who made the call, so a call or meeting counts for the rep who owns the clinic today.",
+      "The rep list also follows the cohort cards above the map: pick a cohort and only the reps with clinics in it are listed, ranked by how many. Calls and meetings always cover the rep's whole book, whichever cohort is picked.",
       "On a narrow screen the table scrolls sideways with the rep's name pinned, so no name is cut off.",
     ],
   },
@@ -62,19 +76,6 @@ export const ANNOUNCEMENTS: Announcement[] = [
       "Two Baselines line up by weeks since launch: week 0 is each one's launch week (the relaunch week for a relaunched test), so you can compare, say, week 2 of each directly. A Calendar switch brings the dates back, and a later launch simply has a shorter line.",
       "A single family keeps its launch and relaunch markers, its status line and the Zoomers most often ordered with it.",
       "The same chart is on the product family cards in the rep view, for your own book (a team lead sees their team; a client account manager sees their reps).",
-    ],
-  },
-  {
-    id: "overview-map-cohort-hover",
-    date: "2026-12-03",
-    pages: ["overview"],
-    title: "Revenue gap by state: cohort cards, share view, hover detail and rep filter",
-    summary: "The map on the Overview now has a card for each clinic cohort. Click one to see where those clinics are, which reps have them, and to open them in a clinic list below the map.",
-    points: [
-      "Six cards sit above the map: Active top 20%, Active remaining 80%, Active lapsing, New, Reactivated and Churned. Each shows the clinics in that cohort, their revenue, and how many states and reps they spread across. A clinic's cohort is its own label (Top 20% is the company's list), so nothing is recalculated per rep.",
-      "Click a card and the map shows only that cohort, Team performance lists only the reps that have clinics in it (most first, each on those clinics' revenue against their own goals), and the clinics open in the same clinic list used elsewhere, below. Click the card again, or the chip beside the switch, to clear it.",
-      "Click a rep in Team performance and the cards, the map and the hover all show only that rep's clinics, with the states they sell into. Pick a cohort as well to list that rep's clinics in it.",
-      "The Gap / Share switch changes what the colours mean: the revenue gap against goal, or each state's part of the chosen cohort's revenue (of all clinics' revenue when no cohort is picked). Hover a state for its revenue by cohort, revenue by RSM, the Zoomer orders and the Baseline test orders.",
     ],
   },
   {
