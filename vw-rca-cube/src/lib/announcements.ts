@@ -43,6 +43,7 @@ export const ANNOUNCEMENTS: Announcement[] = [
     summary: "The product trend chart now draws all orders as a grey line behind the picked Zoomer or Baseline, and says how much of the rise or fall in overall volume each one accounts for.",
     points: [
       "All orders (right-hand axis) counts every order once, whatever it holds. Compare its shape with the family line to see whether a rise in overall volume follows the family. Turn it off with its chip; it is not shown on the weeks-since-launch axis, which has no shared calendar.",
+      "The two axes are set so the lines do not lie on each other: all orders runs along the top, the families below it, and each axis still starts at 0. Move the pointer over the chart for a readout of every line's actual figure for that week or month (in cumulative view, the running total and the week's own count).",
       "With two families picked, Both combined adds a dotted line for the orders holding either one, counting an order with both just once.",
       "Under the chart, the last 4 full weeks (2 months in monthly view) are set against the same number before: the change in all orders, and the share of that change from each family, from both together, and from everything else. Families that move against the overall trend say so.",
       "In the Rep View, all orders means that rep's (or team's) book.",

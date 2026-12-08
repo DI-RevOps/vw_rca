@@ -54,6 +54,8 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver }
   // The overall order volume of the scope on top of the families (right-hand axis), and, for two families, the orders holding either.
   const [overall, setOverall] = useState(true);
   const [combo, setCombo] = useState(false);
+  // The point the pointer is over (an x position on the chart), for the readout of every line at that week or month.
+  const [hov, setHov] = useState<number | null>(null);
   useEffect(() => {
     let live = true;
     setData(null);
@@ -118,8 +120,15 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver }
   const comboPts = comboOn ? pointsOf(eitherAll, origin, origin) : [];
   const fmt = (v: number) => (peak ? `${Math.round(v)}%` : int(v));
   const W = 960, H = 250 + 13 * Math.max(0, marks.length - 1), L = 48, R = showAll && !peak ? 58 : 28, T = 10 + 13 * Math.max(1, marks.length), B = 28;
-  const max = peak ? 100 : Math.max(1, ...lines.flatMap(p => p.pts.map(q => q.v)), ...overlays.flatMap(o => o.pts.map(q => q.v)), ...comboPts.map(q => q.v));
+  const maxFam = peak ? 100 : Math.max(1, ...lines.flatMap(p => p.pts.map(q => q.v)), ...overlays.flatMap(o => o.pts.map(q => q.v)), ...comboPts.map(q => q.v));
   const maxT = Math.max(1, ...totalPts.map(q => q.v));
+  // Two axes would both stretch their line to the top and the lines would lie on each other. So the families get the lower part of the
+  // chart and all orders the upper part: the left axis runs higher than the families' peak, by enough that their peak sits below the
+  // lowest complete point of all orders (cumulative lines both start at zero, so a fixed factor there). Each axis still starts at 0.
+  const sepOn = showAll && !peak;
+  const floorT = Math.min(0.9, Math.min(...totalPts.filter(q => !bkAll[q.ia]?.partial).map(q => q.v / maxT), 1));
+  const bandK = !sepOn ? 1 : cum ? 2.2 : Math.min(4, Math.max(1.6, 1 / (Math.max(0.2, floorT) * 0.85)));
+  const max = maxFam * bandK;
   const yT = (v: number) => T + (1 - v / maxT) * (H - T - B);
   const x = (pos: number) => L + (n > 1 ? (pos / (n - 1)) * (W - L - R) : (W - L - R) / 2);
   const y = (v: number) => T + (1 - v / max) * (H - T - B);
@@ -138,6 +147,19 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver }
     const len = (Date.parse(bk[i + 1]?.k ?? bk[i].end) - Date.parse(bk[i].k)) / 864e5 || 1;
     const f = Math.min(1, (Date.parse(d) - Date.parse(bk[i].k)) / 864e5 / len);
     return i + 1 < bk.length ? x(i) + f * (x(i + 1) - x(i)) : x(i);
+  };
+  const hoverRows = hov === null ? [] : [
+    ...lines.map(p => ({ name: p.family, color: p.style.color, q: p.pts.find(q => q.pos === hov), peakV: peak ? peakOf(p.pts) : 0 })),
+    ...(comboOn ? [{ name: "Both combined", color: "var(--text-primary)", q: comboPts.find(q => q.pos === hov), peakV: peak ? peakOf(comboPts) : 0 }] : []),
+    ...overlays.map(o => ({ name: `with ${o.family}`, color: o.color, q: o.pts.find(q => q.pos === hov), peakV: 0 })),
+    ...(showAll ? [{ name: "All orders", color: ALL_COLOR, q: totalPts.find(q => q.pos === hov), peakV: peak ? maxT : 0 }] : []),
+  ].filter((r): r is typeof r & { q: NonNullable<typeof r.q> } => !!r.q);
+  const hovIa = hoverRows[0]?.q.ia;
+  const hovHead = hovIa === undefined ? "" : aligned ? `Week ${hov} · ${whenIa(hovIa)}` : whenIa(hovIa);
+  const onMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const sx = ((e.clientX - r.left) / r.width) * W;
+    setHov(Math.max(0, Math.min(n - 1, Math.round(((sx - L) / (W - L - R)) * (n - 1)))));
   };
   const toggleWith = (f: string) => setShown(cur => (cur.includes(f) ? cur.filter(h => h !== f) : [...cur, f]));
   const first = lines[0];
@@ -189,7 +211,7 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver }
             title={aligned ? "All orders are by calendar week, so they cannot sit on a weeks-since-launch axis. Switch the axis to Calendar." : "Every order of the scope once, whatever it holds, on the right-hand axis. Compare its shape with the families to see what drives it."}
             onClick={() => setOverall(o => !o)}>
             <svg width="26" height="8" aria-hidden="true"><line x1="1" x2="25" y1="4" y2="4" stroke={ALL_COLOR} strokeWidth="4" strokeOpacity="0.55" /></svg>
-            All orders{showAll && !peak ? " (right axis)" : ""}
+            All orders{showAll && !peak ? " (upper line, right axis)" : ""}
           </button>
         ) : null}
         {two && data?.both ? (
@@ -236,11 +258,11 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver }
       ) : null}
 
       {err ? <div className="ev-note" style={{ color: BAD }}>Could not load the trend: {err}</div> : !data ? <div className="ev-note">Loading the trend…</div> : !lines.some(p => p.sr) ? <div className="ev-note">No orders for {families.join(" or ")} this year.</div> : (
-        <svg viewBox={`0 0 ${W} ${H}`} className="ev-trend" role="img" aria-label={`${families.join(" and ")}: ${kind.toLowerCase()}`}>
+        <svg viewBox={`0 0 ${W} ${H}`} className="ev-trend" role="img" onMouseMove={onMove} onMouseLeave={() => setHov(null)} aria-label={`${families.join(" and ")}: ${kind.toLowerCase()}`}>
           {[0, 0.5, 1].map(f => (
             <g key={f}>
-              <line x1={L} x2={W - R} y1={y(max * f)} y2={y(max * f)} stroke="var(--vw-gray-10)" strokeWidth={1} />
-              <text x={L - 6} y={y(max * f) + 4} textAnchor="end" fontSize={10} fill="var(--text-tertiary)">{fmt(max * f)}</text>
+              <line x1={L} x2={W - R} y1={y(maxFam * f)} y2={y(maxFam * f)} stroke="var(--vw-gray-10)" strokeWidth={1} />
+              <text x={L - 6} y={y(maxFam * f) + 4} textAnchor="end" fontSize={10} fill="var(--text-tertiary)">{fmt(maxFam * f)}</text>
             </g>
           ))}
           {showAll && !peak ? [0, 0.5, 1].map(f => (
@@ -298,6 +320,28 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver }
               ))}
             </g>
           ))}
+          {hov !== null && hoverRows.length ? (() => {
+            const hx = x(hov);
+            const w = 280, lh = 16, h = 26 + hoverRows.length * lh;
+            const bx = hx > W / 2 ? hx - 12 - w : hx + 12;
+            return (
+              <g pointerEvents="none">
+                <line x1={hx} x2={hx} y1={T - 4} y2={H - B} stroke="var(--text-tertiary)" strokeWidth={1} strokeDasharray="2 3" />
+                {hoverRows.map(r => <circle key={r.name} cx={hx} cy={r.name === "All orders" ? yT(r.q.v) : y(peak && r.peakV ? (r.q.v / r.peakV) * 100 : r.q.v)} r={4.5} fill="none" stroke={r.color} strokeWidth={2} />)}
+                <rect x={bx} y={T} width={w} height={h} rx={6} fill="var(--vw-white)" stroke="var(--vw-gray-20, #d1d5db)" />
+                <text x={bx + 10} y={T + 17} fontSize={11} fontWeight={600} fill="var(--text-primary)">{hovHead}{hoverRows.some(r => r.q.ia >= 0 && partialAt(r.q.ia)) ? " (partial)" : ""}</text>
+                {hoverRows.map((r, k) => (
+                  <g key={r.name} transform={`translate(${bx + 10},${T + 17 + (k + 1) * lh})`}>
+                    <rect x={0} y={-8} width={10} height={4} rx={2} fill={r.color} />
+                    <text x={16} y={0} fontSize={11} fill="var(--text-secondary)">{r.name.length > 24 ? `${r.name.slice(0, 23)}…` : r.name}</text>
+                    <text x={w - 20} y={0} fontSize={11} textAnchor="end" fill="var(--text-primary)" fontWeight={600}>
+                      {int(r.q.v)}{cum ? ` (${int(r.q.raw)} in ${g})` : ""}{peak && r.peakV ? ` · ${Math.round((r.q.v / r.peakV) * 100)}%` : ""}
+                    </text>
+                  </g>
+                ))}
+              </g>
+            );
+          })() : null}
           {Array.from({ length: n }, (_, pos) => (pos % every === 0 ? <text key={pos} x={x(pos)} y={H - 8} textAnchor="middle" fontSize={10} fill="var(--text-tertiary)">{label(pos)}</text> : null))}
         </svg>
       )}
