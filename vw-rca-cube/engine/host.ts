@@ -33,6 +33,7 @@ export const SERVED_MODULES = [
   "families",
   "familyTrend",
   "repTouches",
+  "repActivity",
   "growth",
   "gutLists",
   "clinicalTouch",

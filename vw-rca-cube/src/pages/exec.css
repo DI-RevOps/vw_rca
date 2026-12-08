@@ -265,3 +265,28 @@
 .ev-cohort:hover { background: var(--vw-gray-02, var(--vw-paper)); }
 .ev-cohort.on { outline: 2px solid var(--vw-blue); outline-offset: -2px; background: var(--vw-blue-tint); }
 .ev-cohort:focus-visible { outline: 2px solid var(--vw-blue); outline-offset: 1px; }
+
+/* Teams tab: activity per rep (meeting outcomes, clinical vs sales, emails) */
+.ev-act { margin-top: 16px; }
+.ev-act-row { display: grid; grid-template-columns: minmax(150px, 1.6fr) repeat(6, minmax(86px, 1fr)); gap: 0 8px; align-items: center; padding: 9px 10px; border-top: 1px solid var(--vw-gray-05); min-width: 760px; }
+.ev-act-row.hd { background: var(--vw-gray-02); border-top: 0; font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-tertiary); }
+.ev-act-row .r { text-align: right; font-family: var(--font-mono); font-size: 12px; }
+.ev-act-row .nm { font-size: 13px; }
+.ev-act-row.bold { background: var(--vw-gray-02); font-weight: 600; }
+.ev-act-row.clickable { cursor: pointer; }
+.ev-act-row.clickable:hover, .ev-act-row.on { background: var(--vw-blue-tint); }
+.ev-act-detail { min-width: 0; }
+.ev-act-detail table + table { margin-top: 8px; }
+.ev-act-detail td { text-align: right; padding: 3px 8px; }
+
+/* Trend: overall volume toggles and the contribution readout */
+.ev-trtoggle { background: var(--vw-white); cursor: pointer; font-family: inherit; }
+.ev-trtoggle:not(.is-on) { opacity: 0.55; }
+.ev-trtoggle:disabled { cursor: not-allowed; opacity: 0.4; }
+.ev-trcontrib { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: var(--vw-gray-02); border: 1px solid var(--vw-gray-05); }
+.ev-trcontrib-h { font-size: 13px; font-weight: 500; margin-bottom: 6px; }
+.ev-trcontrib table { border-collapse: collapse; width: 100%; font-family: var(--font-mono); font-size: 12px; }
+.ev-trcontrib th { text-align: left; font-weight: 400; padding: 3px 10px 3px 0; color: var(--text-secondary); }
+.ev-trcontrib thead th { font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-tertiary); }
+.ev-trcontrib td, .ev-trcontrib thead th:not(:first-child) { text-align: right; padding: 3px 0 3px 14px; }
+.ev-trcontrib tr.all th, .ev-trcontrib tr.all td { font-weight: 600; color: var(--text-primary); }

@@ -25,6 +25,10 @@ export type FamilyTrend = {
    * `share` = that over the family's own orders; `wOrd` / `mOrd` = orders holding both, per week / month.
    */
   withTop: Record<string, OrderedWith[]>;
+  /** every order in the scope once, whatever its families: the overall volume the families add up to (an order holding two families sits in both family series but once here) */
+  total: { wOrd: number[]; wRev: number[]; mOrd: number[]; mRev: number[] };
+  /** orders holding BOTH families of a pair (key "A|B", names in sorted order), per week / month: lets two families be added without counting those orders twice */
+  both: Record<string, { wOrd: number[]; mOrd: number[] }>;
 };
 export type OrderedWith = { family: string; orders: number; share: number; wOrd: number[]; mOrd: number[] };
 
@@ -61,6 +65,8 @@ export function buildTrend(
   const wAt = new Map(weeks.map((b, i) => [b.k, i]));
   const mAt = new Map(months.map((b, i) => [b.k, i]));
   const series: FamilyTrend["series"] = {};
+  const total: FamilyTrend["total"] = { wOrd: weeks.map(() => 0), wRev: weeks.map(() => 0), mOrd: months.map(() => 0), mRev: months.map(() => 0) };
+  const both: FamilyTrend["both"] = {};
   // pairs.get(family).get(other zoomer) = orders holding both, per week and per month
   const pairs = new Map<string, Map<string, { orders: number; wOrd: number[]; mOrd: number[] }>>();
   for (const r of data) {
@@ -68,6 +74,16 @@ export function buildTrend(
     const fams = splitFamilies(r.family);
     const wi = wAt.get(monday(r.d));
     const mi = mAt.get(monthStart(r.d));
+    if (wi !== undefined) { total.wOrd[wi] += r.ord; total.wRev[wi] += r.rev; }
+    if (mi !== undefined) { total.mOrd[mi] += r.ord; total.mRev[mi] += r.rev; }
+    for (let a = 0; a < fams.length; a++) {
+      for (let b = a + 1; b < fams.length; b++) {
+        const k = [fams[a], fams[b]].sort().join("|");
+        const t = (both[k] ??= { wOrd: weeks.map(() => 0), mOrd: months.map(() => 0) });
+        if (wi !== undefined) t.wOrd[wi] += r.ord;
+        if (mi !== undefined) t.mOrd[mi] += r.ord;
+      }
+    }
     for (const f of fams) {
       for (const g of fams) {
         if (g === f || !isZoomer(g)) continue;
@@ -102,7 +118,7 @@ export function buildTrend(
       .slice(0, 2)
       .map(([family, p]) => ({ family, orders: p.orders, share: p.orders / own, wOrd: p.wOrd, mOrd: p.mOrd }));
   }
-  return { start, end, weeks, months, series, withTop };
+  return { start, end, weeks, months, series, withTop, total, both };
 }
 
 /**
@@ -116,7 +132,7 @@ export async function trendFor(ctx: any, teamLead?: string, sales?: string): Pro
     const scopeLead = sales && isTeamScope(sales) ? teamOf(sales) : teamLead;
     const rep = sales && !isTeamScope(sales) ? sales : "";
     const lead = scopeLead && !isCompanyLead(scopeLead) ? scopeLead : "";
-    const key = (viewerCfgKey(ctx) ?? "") + `ftrend2|${end}|${lead}${rep ? `|rep:${rep}` : ""}`;
+    const key = (viewerCfgKey(ctx) ?? "") + `ftrend3|${end}|${lead}${rep ? `|rep:${rep}` : ""}`;
     const hit: string | null = await ctx.runQuery(internal.ingest.getCache, { key });
     if (hit) return JSON.parse(hit);
     const filters: any[] = lead ? [eq(`${O}.team_lead`, lead)] : [];

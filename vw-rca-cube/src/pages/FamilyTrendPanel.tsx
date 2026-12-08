@@ -6,6 +6,8 @@ import { familyMarkers, KeyFacts, weeklyFacts, StatusPill, statusSentence, useVe
 import "./exec.css";
 
 const BAD = "var(--vw-error)";
+/** The overall order volume: neutral and thick, behind the families' lines. */
+const ALL_COLOR = "var(--vw-gray-60, #4b5563)";
 const isBaseline = (f: string) => /baseline/i.test(f);
 const int = (n: number) => Math.round(n).toLocaleString("en-US");
 const shortDate = (s: string) =>
@@ -13,7 +15,7 @@ const shortDate = (s: string) =>
 
 type Bucket = { k: string; start: string; end: string; partial: boolean };
 type OrderedWith = { family: string; orders: number; share: number; wOrd: number[]; mOrd: number[] };
-type TrendData = { start: string; end: string; weeks: Bucket[]; months: Bucket[]; series: Record<string, { wOrd: number[]; wRev: number[]; mOrd: number[]; mRev: number[] }>; withTop?: Record<string, OrderedWith[]> };
+type TrendData = { start: string; end: string; weeks: Bucket[]; months: Bucket[]; series: Record<string, { wOrd: number[]; wRev: number[]; mOrd: number[]; mRev: number[] }>; withTop?: Record<string, OrderedWith[]>; total?: { wOrd: number[]; wRev: number[]; mOrd: number[]; mRev: number[] }; both?: Record<string, { wOrd: number[]; mOrd: number[] }> };
 
 /** What tells the families apart on the chart: colour, dash and a legend swatch, so colour is never the only cue. */
 const LINE = [
@@ -49,6 +51,9 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver }
   const [cum, setCum] = useState(false);
   const [axis, setAxis] = useState<"launch" | "calendar">("launch");
   const [shown, setShown] = useState<string[]>([]);
+  // The overall order volume of the scope on top of the families (right-hand axis), and, for two families, the orders holding either.
+  const [overall, setOverall] = useState(true);
+  const [combo, setCombo] = useState(false);
   useEffect(() => {
     let live = true;
     setData(null);
@@ -100,9 +105,22 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver }
   }).filter(w => shown.includes(w.family)) : [];
   const marks = aligned ? [] : lines.flatMap(p => familyMarkers(p.family, ver).map(m => ({ ...m, color: p.style.color, who: two ? p.family : "" })));
 
+  // Overall volume: every order once, on the same buckets. It cannot sit on a weeks-since-launch axis (each family has its own week 0).
+  const hasTotal = !!data?.total;
+  const showAll = overall && hasTotal && !aligned && lines.some(p => p.sr);
+  const totalAll = data?.total ? (g === "week" ? data.total.wOrd : data.total.mOrd) : [];
+  const totalPts = showAll ? pointsOf(totalAll, origin, origin) : [];
+  // Orders holding either of two families = A + B - the orders holding both, so none is counted twice.
+  const bothArr = (data?.both && lines.length === 2 ? data.both[[lines[0].family, lines[1].family].sort().join("|")] : undefined);
+  const bothAll = bothArr ? (g === "week" ? bothArr.wOrd : bothArr.mOrd) : lines.length === 2 && data ? totalAll.map(() => 0) : [];
+  const eitherAll = lines.length === 2 ? lines[0].all.map((v, i) => v + (lines[1].all[i] ?? 0) - (bothAll[i] ?? 0)) : [];
+  const comboOn = combo && two && !aligned && !!data?.both;
+  const comboPts = comboOn ? pointsOf(eitherAll, origin, origin) : [];
   const fmt = (v: number) => (peak ? `${Math.round(v)}%` : int(v));
-  const W = 960, H = 250 + 13 * Math.max(0, marks.length - 1), L = 48, R = 28, T = 10 + 13 * Math.max(1, marks.length), B = 28;
-  const max = peak ? 100 : Math.max(1, ...lines.flatMap(p => p.pts.map(q => q.v)), ...overlays.flatMap(o => o.pts.map(q => q.v)));
+  const W = 960, H = 250 + 13 * Math.max(0, marks.length - 1), L = 48, R = showAll && !peak ? 58 : 28, T = 10 + 13 * Math.max(1, marks.length), B = 28;
+  const max = peak ? 100 : Math.max(1, ...lines.flatMap(p => p.pts.map(q => q.v)), ...overlays.flatMap(o => o.pts.map(q => q.v)), ...comboPts.map(q => q.v));
+  const maxT = Math.max(1, ...totalPts.map(q => q.v));
+  const yT = (v: number) => T + (1 - v / maxT) * (H - T - B);
   const x = (pos: number) => L + (n > 1 ? (pos / (n - 1)) * (W - L - R) : (W - L - R) / 2);
   const y = (v: number) => T + (1 - v / max) * (H - T - B);
   const partialAt = (ia: number) => !!bkAll[ia]?.partial;
@@ -166,6 +184,22 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver }
             <button type="button" onClick={() => onToggle(p.family)} aria-label={`Remove ${p.family} from the chart`}>×</button>
           </span>
         ))}
+        {hasTotal ? (
+          <button type="button" className={`ev-trchip ev-trtoggle${showAll ? " is-on" : ""}`} aria-pressed={overall} disabled={aligned} style={{ borderColor: ALL_COLOR }}
+            title={aligned ? "All orders are by calendar week, so they cannot sit on a weeks-since-launch axis. Switch the axis to Calendar." : "Every order of the scope once, whatever it holds, on the right-hand axis. Compare its shape with the families to see what drives it."}
+            onClick={() => setOverall(o => !o)}>
+            <svg width="26" height="8" aria-hidden="true"><line x1="1" x2="25" y1="4" y2="4" stroke={ALL_COLOR} strokeWidth="4" strokeOpacity="0.55" /></svg>
+            All orders{showAll && !peak ? " (right axis)" : ""}
+          </button>
+        ) : null}
+        {two && data?.both ? (
+          <button type="button" className={`ev-trchip ev-trtoggle${comboOn ? " is-on" : ""}`} aria-pressed={combo} disabled={aligned} style={{ borderColor: "var(--text-primary)" }}
+            title="Orders holding either family, each counted once (an order with both is not counted twice)."
+            onClick={() => setCombo(o => !o)}>
+            <svg width="26" height="8" aria-hidden="true"><line x1="1" x2="25" y1="4" y2="4" stroke="var(--text-primary)" strokeWidth="2" strokeDasharray="1 3" /></svg>
+            Both combined
+          </button>
+        ) : null}
         {!two ? <span className="ev-trhint">Click the chart icon on a second card to compare it here.</span> : <span className="ev-trhint">A third pick replaces the oldest.</span>}
       </div>
 
@@ -209,6 +243,9 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver }
               <text x={L - 6} y={y(max * f) + 4} textAnchor="end" fontSize={10} fill="var(--text-tertiary)">{fmt(max * f)}</text>
             </g>
           ))}
+          {showAll && !peak ? [0, 0.5, 1].map(f => (
+            <text key={f} x={W - R + 6} y={yT(maxT * f) + 4} fontSize={10} fill={ALL_COLOR}>{int(maxT * f)}</text>
+          )) : null}
           {aligned ? (
             <g>
               <line x1={x(0)} x2={x(0)} y1={T - 4} y2={H - B} stroke="var(--text-primary)" strokeWidth={1} strokeDasharray="3 3" />
@@ -226,6 +263,21 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver }
               </g>
             );
           })}
+          {showAll ? (
+            <g>
+              <path d={totalPts.filter(q => cum || !partialAt(q.ia)).map((q, k) => `${k ? "L" : "M"}${x(q.pos).toFixed(1)},${yT(q.v).toFixed(1)}`).join(" ")} fill="none" stroke={ALL_COLOR} strokeOpacity={0.55} strokeWidth={4} strokeLinejoin="round" />
+              {totalPts.map(q => (
+                <circle key={q.ia} cx={x(q.pos)} cy={yT(q.v)} r={partialAt(q.ia) ? 3.5 : 2.5} fill={partialAt(q.ia) ? "var(--vw-white)" : ALL_COLOR} stroke={ALL_COLOR} strokeWidth={partialAt(q.ia) ? 1.5 : 0} opacity={0.75}>
+                  <title>{`All orders, ${whenIa(q.ia)}: ${int(q.v)} ${cum ? `orders so far (${int(q.raw)} in the ${g})` : "orders"}${partialAt(q.ia) ? " (partial period)" : ""}`}</title>
+                </circle>
+              ))}
+            </g>
+          ) : null}
+          {comboOn ? (
+            <g>
+              <path d={pathOf(comboPts, v => (peak ? (v / peakOf(comboPts)) * 100 : v))} fill="none" stroke="var(--text-primary)" strokeWidth={2} strokeDasharray="1 4" strokeLinecap="round" />
+            </g>
+          ) : null}
           {overlays.map(o => (
             <g key={o.family}>
               <path d={pathOf(o.pts)} fill="none" stroke={o.color} strokeWidth={2} strokeDasharray={o.dash} />
@@ -249,6 +301,7 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver }
           {Array.from({ length: n }, (_, pos) => (pos % every === 0 ? <text key={pos} x={x(pos)} y={H - 8} textAnchor="middle" fontSize={10} fill="var(--text-tertiary)">{label(pos)}</text> : null))}
         </svg>
       )}
+      {data && hasTotal && overall && !aligned && lines.some(p => p.sr) ? <Contribution data={data} lines={lines.map(p => p.family)} g={g} bk={bkAll} bothAll={bothAll} /> : null}
       {aligned && data ? <div className="ev-trhint" style={{ marginTop: 4 }}>Week 0 is each Baseline's launch week (the relaunch week for a relaunched test), so a later launch has a shorter line. Hollow dots are the current, unfinished week.</div> : null}
 
       <details className="fv-more">
@@ -265,5 +318,57 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver }
         })}
       </details>
     </section>
+  );
+}
+
+/**
+ * Is a rise or fall in the overall volume coming from the picked families? The last few complete weeks (months) against the same
+ * number before them: the change in all orders, and how much of it each family, both together, and everything else account for.
+ */
+function Contribution({ data, lines, g, bk, bothAll }: { data: TrendData; lines: string[]; g: "week" | "month"; bk: Bucket[]; bothAll: number[] }) {
+  const tot = data.total;
+  if (!tot) return null;
+  const arrOf = (f: string) => { const sr = data.series[f]; return sr ? (g === "week" ? sr.wOrd : sr.mOrd) : bk.map(() => 0); };
+  const all = g === "week" ? tot.wOrd : tot.mOrd;
+  const full = bk.map((b, i) => (b.partial ? -1 : i)).filter(i => i >= 0);
+  const K = Math.min(g === "week" ? 4 : 2, Math.floor(full.length / 2));
+  if (K < 1) return null;
+  const recent = full.slice(-K), prior = full.slice(-2 * K, -K);
+  const sum = (a: number[], ix: number[]) => ix.reduce((t, i) => t + (a[i] ?? 0), 0);
+  const items: Array<{ name: string; arr: number[]; strong?: boolean }> = [{ name: "All orders", arr: all, strong: true }, ...lines.map(f => ({ name: f, arr: arrOf(f) }))];
+  if (lines.length === 2) items.push({ name: "Both together", arr: arrOf(lines[0]).map((v, i) => v + arrOf(lines[1])[i] - (bothAll[i] ?? 0)) });
+  const sel = items[items.length - 1];
+  const rest = all.map((v, i) => v - (lines.length === 2 ? sel.arr[i] : arrOf(lines[0])[i]));
+  const rows = [...items, { name: "Everything else", arr: rest }].map(it => ({ ...it, now: sum(it.arr, recent), before: sum(it.arr, prior) }));
+  const dAll = rows[0].now - rows[0].before;
+  const pct = (a: number, b: number) => (b > 0 ? `${a >= b ? "+" : "-"}${Math.abs(Math.round((a / b - 1) * 100))}%` : "n/a");
+  const signed = (n: number) => `${n >= 0 ? "+" : "-"}${int(Math.abs(n))}`;
+  const unit = g === "week" ? "weeks" : "months";
+  const share = (d: number) => (Math.abs(dAll) < 1 ? "" : d * dAll < 0 ? "went the other way" : `${Math.round((d / dAll) * 100)}%`);
+  const picked = rows[rows.length - 2];
+  const rest_ = rows[rows.length - 1];
+  const dPicked = picked.now - picked.before;
+  const flat = rows[0].before > 0 && Math.abs(rows[0].now / rows[0].before - 1) < 0.02;
+  const verdict = flat
+    ? `All orders are about flat (${pct(rows[0].now, rows[0].before)}), so there is no trend to explain.`
+    : `All orders are ${dAll >= 0 ? "up" : "down"} ${pct(rows[0].now, rows[0].before).slice(1)} (${signed(dAll)} orders). ${picked.name === "Both together" ? "The two picked families together" : picked.name} ${dPicked * dAll < 0 ? "moved the other way" : `${Math.abs(dPicked) >= Math.abs(dAll) ? "account" + (picked.name === "Both together" ? "" : "s") + " for all of it" : `account${picked.name === "Both together" ? "" : "s"} for ${share(dPicked)} of it`}`}; everything else ${rest_.now - rest_.before === 0 ? "did not change" : (rest_.now - rest_.before) * dAll < 0 ? "went the other way" : `accounts for ${share(rest_.now - rest_.before)}`}.`;
+  return (
+    <div className="ev-trcontrib" role="region" aria-label="What is driving the overall order volume">
+      <div className="ev-trcontrib-h">{verdict}</div>
+      <table>
+        <thead><tr><th>Last {K} full {unit} against the {K} before</th><th>Orders</th><th>Before</th><th>Change</th><th>Share of the overall change</th></tr></thead>
+        <tbody>
+          {rows.map((r, i) => {
+            const d = r.now - r.before;
+            return (
+              <tr key={r.name} className={i === 0 ? "all" : undefined}>
+                <th>{r.name}</th><td>{int(r.now)}</td><td>{int(r.before)}</td><td>{signed(d)} ({pct(r.now, r.before)})</td><td>{i === 0 ? "" : share(d)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <div className="ev-trhint">An order holding two families counts under each, so single families can add up to more than all orders; "Both together" counts such an order once. Recent weeks can still rise as late orders post.</div>
+    </div>
   );
 }

@@ -10,6 +10,7 @@ import { MomentumTile } from "./MomentumTile";
 import { tileMark, useVersions, versionBadge } from "./FamilyVersions";
 import { TrendPanel } from "./FamilyTrendPanel";
 import { BothMark, TouchCell, TouchDetail, useRepTouches } from "./TeamTouches";
+import { TeamActivity } from "./TeamActivity";
 import "./exec.css";
 
 /** The slice of a bridge period this view reads. */
@@ -376,6 +377,7 @@ export function TeamsView({ periods, windowLabel }: { periods: ExecPeriod[]; win
         <HeatRow key={`${p.id}|all`} name="Company" scope={COMPANY} periodId={p.id} bold />
       </div>
       <div className="ev-secsub">Status per pillar from each rep's own scorecard: any red metric makes the pillar Behind, any amber makes it Watch. Team rows treat the whole book as one.</div>
+      <TeamActivity periodId={p.id} names={names} />
     </div>
   );
 }
