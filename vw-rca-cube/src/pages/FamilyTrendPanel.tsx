@@ -202,7 +202,7 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver }
         {lines.map(p => (
           <span key={p.family} className="ev-trchip" style={{ borderColor: p.style.color }}>
             <svg width="26" height="8" aria-hidden="true"><line x1="1" x2="25" y1="4" y2="4" stroke={p.style.color} strokeWidth="3" strokeDasharray={p.style.dash} /></svg>
-            {p.family}
+            {p.family}{sepOn ? <small className="ev-trax">left axis</small> : null}
             <button type="button" onClick={() => onToggle(p.family)} aria-label={`Remove ${p.family} from the chart`}>×</button>
           </span>
         ))}
@@ -211,7 +211,7 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver }
             title={aligned ? "All orders are by calendar week, so they cannot sit on a weeks-since-launch axis. Switch the axis to Calendar." : "Every order of the scope once, whatever it holds, on the right-hand axis. Compare its shape with the families to see what drives it."}
             onClick={() => setOverall(o => !o)}>
             <svg width="26" height="8" aria-hidden="true"><line x1="1" x2="25" y1="4" y2="4" stroke={ALL_COLOR} strokeWidth="4" strokeOpacity="0.55" /></svg>
-            All orders{showAll && !peak ? " (upper line, right axis)" : ""}
+            All orders{sepOn ? <small className="ev-trax">right axis</small> : null}
           </button>
         ) : null}
         {two && data?.both ? (
@@ -219,7 +219,7 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver }
             title="Orders holding either family, each counted once (an order with both is not counted twice)."
             onClick={() => setCombo(o => !o)}>
             <svg width="26" height="8" aria-hidden="true"><line x1="1" x2="25" y1="4" y2="4" stroke="var(--text-primary)" strokeWidth="2" strokeDasharray="1 3" /></svg>
-            Both combined
+            Both combined{sepOn ? <small className="ev-trax">left axis</small> : null}
           </button>
         ) : null}
         {!two ? <span className="ev-trhint">Click the chart icon on a second card to compare it here.</span> : <span className="ev-trhint">A third pick replaces the oldest.</span>}
@@ -265,6 +265,12 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver }
               <text x={L - 6} y={y(maxFam * f) + 4} textAnchor="end" fontSize={10} fill="var(--text-tertiary)">{fmt(maxFam * f)}</text>
             </g>
           ))}
+          {sepOn ? (
+            <g fontSize={9} fontWeight={600}>
+              <text x={L} y={T - 8} textAnchor="end" fill="var(--text-tertiary)">LEFT AXIS</text>
+              <text x={W - R + 6} y={T - 8} fill={ALL_COLOR}>RIGHT AXIS</text>
+            </g>
+          ) : null}
           {showAll && !peak ? [0, 0.5, 1].map(f => (
             <text key={f} x={W - R + 6} y={yT(maxT * f) + 4} fontSize={10} fill={ALL_COLOR}>{int(maxT * f)}</text>
           )) : null}

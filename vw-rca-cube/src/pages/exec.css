@@ -290,3 +290,4 @@
 .ev-trcontrib thead th { font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-tertiary); }
 .ev-trcontrib td, .ev-trcontrib thead th:not(:first-child) { text-align: right; padding: 3px 0 3px 14px; }
 .ev-trcontrib tr.all th, .ev-trcontrib tr.all td { font-weight: 600; color: var(--text-primary); }
+.ev-trax { font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-tertiary); border-left: 1px solid var(--vw-gray-10); padding-left: 6px; }
