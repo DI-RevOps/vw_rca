@@ -242,12 +242,19 @@ export const refreshData = internalAction({
       const rangeEnd = baselineEnd > currentEnd ? baselineEnd : currentEnd;
       const baseSlices = monthSlices(baselineStart, baselineEnd);
       const curSlices = monthSlices(currentStart, currentEnd);
+      // Coupon orders (2026-12, rep view clinic card and family cards): only once the Cube has the coupon_orders measure, so an
+      // engine deployed ahead of the Cube model still builds (without coupons) instead of failing.
+      const hasCoupon = await ordersRows({ start: currentEnd, end: currentEnd, m: { c: "coupon_orders" } }).then(
+        () => true,
+        e => (console.warn(`coupon_orders not available, building without coupons: ${String(e).slice(0, 160)}`), false),
+      );
+      const CM: Record<string, string> = hasCoupon ? { cord: "coupon_orders" } : {};
       const clinicQuery = (s0: string, e0: string) =>
         ordersRows({ by: ["clinic_id"], day: true, start: s0, end: e0,
-          m: { rev: "revenue", ord: "orders", pat: "patients", brev: "bundle_revenue", bord: "bundle_orders" } });
+          m: { rev: "revenue", ord: "orders", pat: "patients", brev: "bundle_revenue", bord: "bundle_orders", ...CM } });
       const familyQuery = (s0: string, e0: string) =>
         ordersRows({ by: ["team_lead", "sales_id"], family: true, day: true, start: s0, end: e0,
-          m: { rev: "revenue", ord: "orders", brev: "bundle_revenue", bord: "bundle_orders" } });
+          m: { rev: "revenue", ord: "orders", brev: "bundle_revenue", bord: "bundle_orders", ...CM } });
 
       const pDaily = ordersRows({ day: true, start: rangeStart, end: rangeEnd,
         m: { ord: "orders", rev: "revenue", pat: "patients", bord: "bundle_orders", brev: "bundle_revenue" } });
@@ -592,6 +599,7 @@ export const refreshData = internalAction({
         date: string;
         revenue: number;
         orders: number;
+        cord?: number;
       }> = [];
       // OOM fix 2026-10-08: drop the promise array so raw DAX rows are GC'd after this loop
       for (const rows of await (async () => {
@@ -645,6 +653,7 @@ export const refreshData = internalAction({
         orders: number;
         bundleRevenue: number;
         bundleOrders: number;
+        couponOrders: number;
         patients: number;
       }> = [];
       // OOM fix 2026-10-08: drop the promise array so raw DAX rows are GC'd after this loop
@@ -661,6 +670,7 @@ export const refreshData = internalAction({
             orders: num(r, "ord"),
             bundleRevenue: num(r, "brev"),
             bundleOrders: num(r, "bord"),
+            couponOrders: num(r, "cord"),
             patients: num(r, "pat"),
           });
         }
@@ -992,6 +1002,7 @@ export const refreshData = internalAction({
         date: string;
         revenue: number;
         orders: number;
+        cord?: number;
       }> = [];
       const famDaysSales: Array<{
         scope: string;
@@ -1000,6 +1011,7 @@ export const refreshData = internalAction({
         date: string;
         revenue: number;
         orders: number;
+        cord?: number;
       }> = [];
       // OOM fix 2026-10-08: drop the promise array so raw DAX rows are GC'd after this loop
       for (const rows of await (async () => {
@@ -1014,6 +1026,7 @@ export const refreshData = internalAction({
           const ord = num(r, "ord");
           const bRev = num(r, "brev") / fams.length;
           const bOrd = num(r, "bord");
+          const cOrd = num(r, "cord");
           const sales = salesLabelOf(r);
           for (const f of fams) {
             for (const [scope, sRev, sOrd] of [
@@ -1029,6 +1042,7 @@ export const refreshData = internalAction({
                 date,
                 revenue: sRev,
                 orders: sOrd,
+                ...(hasCoupon && scope === "all" ? { cord: cOrd } : {}),
               });
               famDaysSales.push({
                 scope,
@@ -1037,6 +1051,7 @@ export const refreshData = internalAction({
                 date,
                 revenue: sRev,
                 orders: sOrd,
+                ...(hasCoupon && scope === "all" ? { cord: cOrd } : {}),
               });
             }
           }
@@ -1145,7 +1160,7 @@ export const refreshData = internalAction({
         lead: string;
         scope: string;
         family: string;
-        days: Map<string, { rev: number; ord: number }>;
+        days: Map<string, { rev: number; ord: number; cord?: number }>;
         rev: number[];
         ord: number[];
         baseRev: number;
@@ -1184,9 +1199,10 @@ export const refreshData = internalAction({
       for (const row of famDays) {
         if (row.lead === "—") continue;
         const e = seriesFor(row.lead, row.scope, label(row.family));
-        const d = e.days.get(row.date) ?? { rev: 0, ord: 0 };
+        const d: { rev: number; ord: number; cord?: number } = e.days.get(row.date) ?? { rev: 0, ord: 0 };
         d.rev += row.revenue;
         d.ord += row.orders;
+        if (row.cord !== undefined) d.cord = (d.cord ?? 0) + row.cord;
         e.days.set(row.date, d);
       }
       const familyLeadSeries = [...leadSeries.values()].map(e => ({
@@ -1195,7 +1211,7 @@ export const refreshData = internalAction({
         family: e.family,
         days: [...e.days]
           .sort((a, b) => (a[0] < b[0] ? -1 : 1))
-          .map(([d, v2]) => ({ d, rev: v2.rev, ord: v2.ord })),
+          .map(([d, v2]) => ({ d, rev: v2.rev, ord: v2.ord, ...(v2.cord !== undefined ? { cord: v2.cord } : {}) })),
         rates: ratesFrom(e.rev, baseCounts, bucket),
         ordRates: ratesFrom(e.ord, baseCounts, bucket),
         baseRev: e.baseRev,
@@ -1213,7 +1229,7 @@ export const refreshData = internalAction({
         sales: string;
         scope: string;
         family: string;
-        days: Map<string, { rev: number; ord: number }>;
+        days: Map<string, { rev: number; ord: number; cord?: number }>;
         rev: number[];
         ord: number[];
         baseRev: number;
@@ -1252,9 +1268,10 @@ export const refreshData = internalAction({
       for (const row of famDaysSales) {
         if (row.sales === "—") continue;
         const e = seriesForSales(row.sales, row.scope, label(row.family));
-        const d = e.days.get(row.date) ?? { rev: 0, ord: 0 };
+        const d: { rev: number; ord: number; cord?: number } = e.days.get(row.date) ?? { rev: 0, ord: 0 };
         d.rev += row.revenue;
         d.ord += row.orders;
+        if (row.cord !== undefined) d.cord = (d.cord ?? 0) + row.cord;
         e.days.set(row.date, d);
       }
       const familySalesSeries = [...salesSeries.values()].map(e => ({
@@ -1263,7 +1280,7 @@ export const refreshData = internalAction({
         family: e.family,
         days: [...e.days]
           .sort((a, b) => (a[0] < b[0] ? -1 : 1))
-          .map(([d, v2]) => ({ d, rev: v2.rev, ord: v2.ord })),
+          .map(([d, v2]) => ({ d, rev: v2.rev, ord: v2.ord, ...(v2.cord !== undefined ? { cord: v2.cord } : {}) })),
         rates: ratesFrom(e.rev, baseCounts, bucket),
         ordRates: ratesFrom(e.ord, baseCounts, bucket),
         baseRev: e.baseRev,
@@ -1571,6 +1588,7 @@ export const refreshData = internalAction({
         orders: number;
         bundleRevenue: number;
         bundleOrders: number;
+        couponOrders: number;
         patients: number;
       };
       const periodAgg = new Map<string, Map<string, Agg>>();
@@ -1581,12 +1599,14 @@ export const refreshData = internalAction({
           orders: 0,
           bundleRevenue: 0,
           bundleOrders: 0,
+          couponOrders: 0,
           patients: 0,
         };
         a.revenue += row.revenue;
         a.orders += row.orders;
         a.bundleRevenue += row.bundleRevenue;
         a.bundleOrders += row.bundleOrders;
+        a.couponOrders += row.couponOrders;
         a.patients += row.patients;
         m.set(clinic, a);
         periodAgg.set(periodId, m);
@@ -1604,11 +1624,13 @@ export const refreshData = internalAction({
           clinic: string;
           expectedRevenue?: number;
           expectedOrdersP75?: number;
-        } & Agg
+        } & Omit<Agg, "couponOrders"> & { couponOrders?: number }
       > = [];
       for (const [periodId, m] of periodAgg) {
         for (const [clinic, a] of m) {
-          clinicPeriod.push({ periodId, clinic, ...a });
+          // couponOrders only when the Cube had the measure, so "no coupon orders" is never shown for missing data.
+          const { couponOrders, ...rest } = a;
+          clinicPeriod.push({ periodId, clinic, ...rest, ...(hasCoupon ? { couponOrders } : {}) });
         }
       }
 
@@ -2398,12 +2420,19 @@ export const refreshSnapshot = internalAction({
       const rangeEnd = baselineEnd > currentEnd ? baselineEnd : currentEnd;
       const baseSlices = monthSlices(baselineStart, baselineEnd);
       const curSlices = monthSlices(currentStart, currentEnd);
+      // Coupon orders (2026-12, rep view clinic card and family cards): only once the Cube has the coupon_orders measure, so an
+      // engine deployed ahead of the Cube model still builds (without coupons) instead of failing.
+      const hasCoupon = await ordersRows({ start: currentEnd, end: currentEnd, m: { c: "coupon_orders" } }).then(
+        () => true,
+        e => (console.warn(`coupon_orders not available, building without coupons: ${String(e).slice(0, 160)}`), false),
+      );
+      const CM: Record<string, string> = hasCoupon ? { cord: "coupon_orders" } : {};
       const clinicQuery = (s0: string, e0: string) =>
         ordersRows({ by: ["clinic_id"], day: true, start: s0, end: e0,
-          m: { rev: "revenue", ord: "orders", pat: "patients", brev: "bundle_revenue", bord: "bundle_orders" } });
+          m: { rev: "revenue", ord: "orders", pat: "patients", brev: "bundle_revenue", bord: "bundle_orders", ...CM } });
       const familyQuery = (s0: string, e0: string) =>
         ordersRows({ by: ["team_lead", "sales_id"], family: true, day: true, start: s0, end: e0,
-          m: { rev: "revenue", ord: "orders", brev: "bundle_revenue", bord: "bundle_orders" } });
+          m: { rev: "revenue", ord: "orders", brev: "bundle_revenue", bord: "bundle_orders", ...CM } });
 
       const pDaily = ordersRows({ day: true, start: rangeStart, end: rangeEnd,
         m: { ord: "orders", rev: "revenue", pat: "patients", bord: "bundle_orders", brev: "bundle_revenue" } });
@@ -2743,6 +2772,7 @@ export const refreshSnapshot = internalAction({
         date: string;
         revenue: number;
         orders: number;
+        cord?: number;
       }> = [];
       for (const rows of await Promise.all(pClinicBase)) {
         for (const r of rows) {
@@ -2791,6 +2821,7 @@ export const refreshSnapshot = internalAction({
         orders: number;
         bundleRevenue: number;
         bundleOrders: number;
+        couponOrders: number;
         patients: number;
       }> = [];
       for (const rows of await Promise.all(pClinicCur)) {
@@ -2802,6 +2833,7 @@ export const refreshSnapshot = internalAction({
             orders: num(r, "ord"),
             bundleRevenue: num(r, "brev"),
             bundleOrders: num(r, "bord"),
+            couponOrders: num(r, "cord"),
             patients: num(r, "pat"),
           });
         }
@@ -3124,6 +3156,7 @@ export const refreshSnapshot = internalAction({
         date: string;
         revenue: number;
         orders: number;
+        cord?: number;
       }> = [];
       const famDaysSales: Array<{
         scope: string;
@@ -3132,6 +3165,7 @@ export const refreshSnapshot = internalAction({
         date: string;
         revenue: number;
         orders: number;
+        cord?: number;
       }> = [];
       for (const rows of await Promise.all(pFamCur)) {
         for (const r of rows) {
@@ -3141,6 +3175,7 @@ export const refreshSnapshot = internalAction({
           const ord = num(r, "ord");
           const bRev = num(r, "brev") / fams.length;
           const bOrd = num(r, "bord");
+          const cOrd = num(r, "cord");
           const sales = salesLabelOf(r);
           for (const f of fams) {
             for (const [scope, sRev, sOrd] of [
@@ -3156,6 +3191,7 @@ export const refreshSnapshot = internalAction({
                 date,
                 revenue: sRev,
                 orders: sOrd,
+                ...(hasCoupon && scope === "all" ? { cord: cOrd } : {}),
               });
               famDaysSales.push({
                 scope,
@@ -3164,6 +3200,7 @@ export const refreshSnapshot = internalAction({
                 date,
                 revenue: sRev,
                 orders: sOrd,
+                ...(hasCoupon && scope === "all" ? { cord: cOrd } : {}),
               });
             }
           }
@@ -3272,7 +3309,7 @@ export const refreshSnapshot = internalAction({
         lead: string;
         scope: string;
         family: string;
-        days: Map<string, { rev: number; ord: number }>;
+        days: Map<string, { rev: number; ord: number; cord?: number }>;
         rev: number[];
         ord: number[];
         baseRev: number;
@@ -3311,9 +3348,10 @@ export const refreshSnapshot = internalAction({
       for (const row of famDays) {
         if (row.lead === "—") continue;
         const e = seriesFor(row.lead, row.scope, label(row.family));
-        const d = e.days.get(row.date) ?? { rev: 0, ord: 0 };
+        const d: { rev: number; ord: number; cord?: number } = e.days.get(row.date) ?? { rev: 0, ord: 0 };
         d.rev += row.revenue;
         d.ord += row.orders;
+        if (row.cord !== undefined) d.cord = (d.cord ?? 0) + row.cord;
         e.days.set(row.date, d);
       }
       const familyLeadSeries = [...leadSeries.values()].map(e => ({
@@ -3322,7 +3360,7 @@ export const refreshSnapshot = internalAction({
         family: e.family,
         days: [...e.days]
           .sort((a, b) => (a[0] < b[0] ? -1 : 1))
-          .map(([d, v2]) => ({ d, rev: v2.rev, ord: v2.ord })),
+          .map(([d, v2]) => ({ d, rev: v2.rev, ord: v2.ord, ...(v2.cord !== undefined ? { cord: v2.cord } : {}) })),
         rates: ratesFrom(e.rev, baseCounts, bucket),
         ordRates: ratesFrom(e.ord, baseCounts, bucket),
         baseRev: e.baseRev,
@@ -3340,7 +3378,7 @@ export const refreshSnapshot = internalAction({
         sales: string;
         scope: string;
         family: string;
-        days: Map<string, { rev: number; ord: number }>;
+        days: Map<string, { rev: number; ord: number; cord?: number }>;
         rev: number[];
         ord: number[];
         baseRev: number;
@@ -3379,9 +3417,10 @@ export const refreshSnapshot = internalAction({
       for (const row of famDaysSales) {
         if (row.sales === "—") continue;
         const e = seriesForSales(row.sales, row.scope, label(row.family));
-        const d = e.days.get(row.date) ?? { rev: 0, ord: 0 };
+        const d: { rev: number; ord: number; cord?: number } = e.days.get(row.date) ?? { rev: 0, ord: 0 };
         d.rev += row.revenue;
         d.ord += row.orders;
+        if (row.cord !== undefined) d.cord = (d.cord ?? 0) + row.cord;
         e.days.set(row.date, d);
       }
       const familySalesSeries = [...salesSeries.values()].map(e => ({
@@ -3390,7 +3429,7 @@ export const refreshSnapshot = internalAction({
         family: e.family,
         days: [...e.days]
           .sort((a, b) => (a[0] < b[0] ? -1 : 1))
-          .map(([d, v2]) => ({ d, rev: v2.rev, ord: v2.ord })),
+          .map(([d, v2]) => ({ d, rev: v2.rev, ord: v2.ord, ...(v2.cord !== undefined ? { cord: v2.cord } : {}) })),
         rates: ratesFrom(e.rev, baseCounts, bucket),
         ordRates: ratesFrom(e.ord, baseCounts, bucket),
         baseRev: e.baseRev,
@@ -3694,6 +3733,7 @@ export const refreshSnapshot = internalAction({
         orders: number;
         bundleRevenue: number;
         bundleOrders: number;
+        couponOrders: number;
         patients: number;
       };
       const periodAgg = new Map<string, Map<string, Agg>>();
@@ -3704,12 +3744,14 @@ export const refreshSnapshot = internalAction({
           orders: 0,
           bundleRevenue: 0,
           bundleOrders: 0,
+          couponOrders: 0,
           patients: 0,
         };
         a.revenue += row.revenue;
         a.orders += row.orders;
         a.bundleRevenue += row.bundleRevenue;
         a.bundleOrders += row.bundleOrders;
+        a.couponOrders += row.couponOrders;
         a.patients += row.patients;
         m.set(clinic, a);
         periodAgg.set(periodId, m);
@@ -3727,11 +3769,13 @@ export const refreshSnapshot = internalAction({
           clinic: string;
           expectedRevenue?: number;
           expectedOrdersP75?: number;
-        } & Agg
+        } & Omit<Agg, "couponOrders"> & { couponOrders?: number }
       > = [];
       for (const [periodId, m] of periodAgg) {
         for (const [clinic, a] of m) {
-          clinicPeriod.push({ periodId, clinic, ...a });
+          // couponOrders only when the Cube had the measure, so "no coupon orders" is never shown for missing data.
+          const { couponOrders, ...rest } = a;
+          clinicPeriod.push({ periodId, clinic, ...rest, ...(hasCoupon ? { couponOrders } : {}) });
         }
       }
 

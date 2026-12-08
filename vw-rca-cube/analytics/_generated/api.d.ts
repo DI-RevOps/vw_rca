@@ -23,6 +23,7 @@ import type * as familyStops from "../familyStops.js";
 import type * as fzScores from "../fzScores.js";
 import type * as momentum from "../momentum.js";
 import type * as familyTrend from "../familyTrend.js";
+import type * as repActivity from "../repActivity.js";
 import type * as repTouches from "../repTouches.js";
 import type * as feed from "../feed.js";
 import type * as flags from "../flags.js";
@@ -72,6 +73,7 @@ declare const fullApi: ApiFromModules<{
   fzScores: typeof fzScores;
   momentum: typeof momentum;
   familyTrend: typeof familyTrend;
+  repActivity: typeof repActivity;
   repTouches: typeof repTouches;
   feed: typeof feed;
   flags: typeof flags;

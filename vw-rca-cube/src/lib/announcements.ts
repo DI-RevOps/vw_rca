@@ -36,6 +36,32 @@ export const FZ_OVERVIEW_ANNOUNCEMENT_ID = "fz-cross-sell-overview";
 
 export const ANNOUNCEMENTS: Announcement[] = [
   {
+    id: "trend-overall-volume",
+    date: "2026-12-08",
+    pages: ["overview", "rep"],
+    title: "Trend: overall order volume on top of the picked families",
+    summary: "The product trend chart now draws all orders as a grey line behind the picked Zoomer or Baseline, and says how much of the rise or fall in overall volume each one accounts for.",
+    points: [
+      "All orders (right-hand axis) counts every order once, whatever it holds. Compare its shape with the family line to see whether a rise in overall volume follows the family. Turn it off with its chip; it is not shown on the weeks-since-launch axis, which has no shared calendar.",
+      "The two axes are set so the lines do not lie on each other: all orders runs along the top, the families below it, and each axis still starts at 0. Move the pointer over the chart for a readout of every line's actual figure for that week or month (in cumulative view, the running total and the week's own count).",
+      "With two families picked, Both combined adds a dotted line for the orders holding either one, counting an order with both just once.",
+      "Under the chart, the last 4 full weeks (2 months in monthly view) are set against the same number before: the change in all orders, and the share of that change from each family, from both together, and from everything else. Families that move against the overall trend say so.",
+      "In the Rep View, all orders means that rep's (or team's) book.",
+    ],
+  },
+  {
+    id: "teams-activity",
+    date: "2026-12-08",
+    pages: ["overview"],
+    title: "Teams: what each rep's calls, meetings and emails were",
+    summary: "The Teams tab has a new Activity card under the pillar status: per rep, calls, meetings by outcome, the clinical team's sessions and campaign emails.",
+    points: [
+      "Columns: Calls, Meetings held (completed), Booked (still scheduled), Fell through (no-show, rescheduled or canceled), Clinical sessions (consults, trainings and problem solving the clinical team held) and Campaign emails. The company row adds them up.",
+      "Click a rep for the full outcome table, sales apart from the clinical team, and how the meetings were held: Zoom, in person, phone, clinical sessions or not stated.",
+      "Calls have no outcome in the data (no connected or voicemail), and emails are marketing campaigns only: there are no opens, clicks or one-to-one emails, and the Cube has no campaign emails after March 2026, so that column reads 0 for current windows. A touch counts for the rep who owns the clinic, as in Team performance, not necessarily the person who made it.",
+    ],
+  },
+  {
     id: "overdue-and-counts-agree",
     date: "2026-12-07",
     pages: ["overview", "rep"],

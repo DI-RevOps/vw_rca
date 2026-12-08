@@ -34,6 +34,8 @@ export type FamilyRow = {
   baselineOrders: number;
   delta: number;
   orderDelta: number;
+  /** Orders placed with a coupon over the same days (2026-12); absent when the snapshot has no coupon data. */
+  couponOrders?: number;
 };
 
 /** Resolves the day list a periodId stands for, clipped to the window. */
@@ -122,10 +124,14 @@ export async function leadFamilyRows(
       }
       let revenue = 0;
       let orders = 0;
+      let couponOrders: number | undefined;
       for (const d of s.days) {
+        // A series built with coupon data carries `cord` on every day, so this marks the data as present even at zero.
+        if (d.cord !== undefined && couponOrders === undefined) couponOrders = 0;
         if (!dayset.has(d.d)) continue;
         revenue += d.rev;
         orders += d.ord;
+        if (d.cord !== undefined) couponOrders = (couponOrders ?? 0) + d.cord;
       }
       (byScope[s.scope] ?? byScope.all).push({
         family: s.family,
@@ -137,6 +143,7 @@ export async function leadFamilyRows(
         baselineOrders,
         delta: revenue - expected,
         orderDelta: orders - expectedOrders,
+        ...(couponOrders !== undefined ? { couponOrders } : {}),
       });
     }
     if (company) {
@@ -149,6 +156,7 @@ export async function leadFamilyRows(
           else {
             t.revenue += r.revenue; t.orders += r.orders; t.expected += r.expected;
             t.expectedOrders += r.expectedOrders; t.baseline += r.baseline; t.baselineOrders += r.baselineOrders; t.delta += r.delta; t.orderDelta += r.orderDelta;
+            if (r.couponOrders !== undefined) t.couponOrders = (t.couponOrders ?? 0) + r.couponOrders;
           }
         }
         byScope[k] = [...m.values()];
@@ -229,10 +237,14 @@ export async function salesFamilyRows(
       }
       let revenue = 0;
       let orders = 0;
+      let couponOrders: number | undefined;
       for (const d of s.days) {
+        // A series built with coupon data carries `cord` on every day, so this marks the data as present even at zero.
+        if (d.cord !== undefined && couponOrders === undefined) couponOrders = 0;
         if (!dayset.has(d.d)) continue;
         revenue += d.rev;
         orders += d.ord;
+        if (d.cord !== undefined) couponOrders = (couponOrders ?? 0) + d.cord;
       }
       (byScope[s.scope] ?? byScope.all).push({
         family: s.family,
@@ -244,6 +256,7 @@ export async function salesFamilyRows(
         baselineOrders,
         delta: revenue - expected,
         orderDelta: orders - expectedOrders,
+        ...(couponOrders !== undefined ? { couponOrders } : {}),
       });
     }
     for (const k of Object.keys(byScope)) {

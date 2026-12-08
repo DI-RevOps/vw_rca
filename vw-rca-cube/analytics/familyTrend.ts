@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { viewerCfgKey } from "./config";
-import { eq, O, ordersRows } from "./cube";
+import { eq, O, orderDays, ordersRows, rows as cubeRows } from "./cube";
 import { scopedAction } from "./gated";
 import { dateOf, num, splitFamilies } from "./powerbi";
 import { isCompanyLead, isTeamScope, teamOf } from "./scope";
@@ -18,15 +18,23 @@ export type FamilyTrend = {
   end: string;
   weeks: TrendBucket[];
   months: TrendBucket[];
-  /** per family: orders and revenue for each week / month, in the order of `weeks` / `months` */
-  series: Record<string, { wOrd: number[]; wRev: number[]; mOrd: number[]; mRev: number[] }>;
+  /** Every day from `start` to `end`, so the page can draw any selected period (week, month, quarter) from the same data. */
+  days: string[];
+  /** per family: orders and revenue for each week / month, in the order of `weeks` / `months`; `dOrd` = orders per day, in the order of `days` */
+  series: Record<string, { wOrd: number[]; wRev: number[]; mOrd: number[]; mRev: number[]; dOrd: number[] }>;
   /**
    * per family: the two other Zoomer families most often on the same order, most orders first. `orders` = orders holding both;
    * `share` = that over the family's own orders; `wOrd` / `mOrd` = orders holding both, per week / month.
    */
   withTop: Record<string, OrderedWith[]>;
+  /** every order in the scope once, whatever its families: the overall volume the families add up to (an order holding two families sits in both family series but once here) */
+  total: { wOrd: number[]; wRev: number[]; mOrd: number[]; mRev: number[] };
+  /** orders holding BOTH families of a pair (key "A|B", names in sorted order), per week / month: lets two families be added without counting those orders twice */
+  both: Record<string, { wOrd: number[]; mOrd: number[] }>;
+  /** per family: its most-used bundles this year (name, most orders first, at most 6), orders per day in the order of `days`. Absent when Cube lacks the bundle rollup. */
+  bundles?: Record<string, Array<{ name: string; total: number; dOrd: number[] }>>;
 };
-export type OrderedWith = { family: string; orders: number; share: number; wOrd: number[]; mOrd: number[] };
+export type OrderedWith = { family: string; orders: number; share: number; wOrd: number[]; mOrd: number[]; dOrd: number[] };
 
 /** A Zoomer family that can be "ordered with" another: any family named Zoomer except the catch-alls. */
 export const isZoomer = (f: string) => /zoomer/i.test(f) && !/^(non zoomer|unmapped)$/i.test(f);
@@ -58,31 +66,50 @@ export function buildTrend(
 ): FamilyTrend {
   const weeks = buckets(start, end, "week");
   const months = buckets(start, end, "month");
+  const days: string[] = [];
+  for (let d = start; d <= end; d = addDays(d, 1)) days.push(d);
+  const dAt = new Map(days.map((d, i) => [d, i]));
   const wAt = new Map(weeks.map((b, i) => [b.k, i]));
   const mAt = new Map(months.map((b, i) => [b.k, i]));
   const series: FamilyTrend["series"] = {};
+  const total: FamilyTrend["total"] = { wOrd: weeks.map(() => 0), wRev: weeks.map(() => 0), mOrd: months.map(() => 0), mRev: months.map(() => 0) };
+  const both: FamilyTrend["both"] = {};
   // pairs.get(family).get(other zoomer) = orders holding both, per week and per month
-  const pairs = new Map<string, Map<string, { orders: number; wOrd: number[]; mOrd: number[] }>>();
+  const pairs = new Map<string, Map<string, { orders: number; wOrd: number[]; mOrd: number[]; dOrd: number[] }>>();
   for (const r of data) {
     if (r.d < start || r.d > end) continue;
     const fams = splitFamilies(r.family);
     const wi = wAt.get(monday(r.d));
     const mi = mAt.get(monthStart(r.d));
+    if (wi !== undefined) { total.wOrd[wi] += r.ord; total.wRev[wi] += r.rev; }
+    if (mi !== undefined) { total.mOrd[mi] += r.ord; total.mRev[mi] += r.rev; }
+    for (let a = 0; a < fams.length; a++) {
+      for (let b = a + 1; b < fams.length; b++) {
+        const k = [fams[a], fams[b]].sort().join("|");
+        const t = (both[k] ??= { wOrd: weeks.map(() => 0), mOrd: months.map(() => 0) });
+        if (wi !== undefined) t.wOrd[wi] += r.ord;
+        if (mi !== undefined) t.mOrd[mi] += r.ord;
+      }
+    }
+    const di = dAt.get(r.d);
     for (const f of fams) {
       for (const g of fams) {
         if (g === f || !isZoomer(g)) continue;
         const byOther = pairs.get(f) ?? pairs.set(f, new Map()).get(f)!;
-        const p = byOther.get(g) ?? byOther.set(g, { orders: 0, wOrd: weeks.map(() => 0), mOrd: months.map(() => 0) }).get(g)!;
+        const p = byOther.get(g) ?? byOther.set(g, { orders: 0, wOrd: weeks.map(() => 0), mOrd: months.map(() => 0), dOrd: days.map(() => 0) }).get(g)!;
         p.orders += r.ord;
         if (wi !== undefined) p.wOrd[wi] += r.ord;
         if (mi !== undefined) p.mOrd[mi] += r.ord;
+        if (di !== undefined) p.dOrd[di] += r.ord;
       }
       const s = (series[f] ??= {
         wOrd: weeks.map(() => 0),
         wRev: weeks.map(() => 0),
         mOrd: months.map(() => 0),
         mRev: months.map(() => 0),
+        dOrd: days.map(() => 0),
       });
+      if (di !== undefined) s.dOrd[di] += r.ord;
       if (wi !== undefined) {
         s.wOrd[wi] += r.ord;
         s.wRev[wi] += r.rev / fams.length;
@@ -100,9 +127,30 @@ export function buildTrend(
     withTop[f] = [...byOther]
       .sort((a, b) => b[1].orders - a[1].orders || (a[0] < b[0] ? -1 : 1))
       .slice(0, 2)
-      .map(([family, p]) => ({ family, orders: p.orders, share: p.orders / own, wOrd: p.wOrd, mOrd: p.mOrd }));
+      .map(([family, p]) => ({ family, orders: p.orders, share: p.orders / own, wOrd: p.wOrd, mOrd: p.mOrd, dOrd: p.dOrd }));
   }
-  return { start, end, weeks, months, series, withTop };
+  return { start, end, weeks, months, days, series, withTop, total, both };
+}
+
+/** The six most-ordered named bundles of each family, with their orders per day. "Non Bundle" and blanks are not bundles. */
+export function topBundles(
+  data: Array<{ d: string; family: string; bundle: string; ord: number }>,
+  days: string[],
+): NonNullable<FamilyTrend["bundles"]> {
+  const at = new Map(days.map((d, i) => [d, i]));
+  const by = new Map<string, Map<string, { total: number; dOrd: number[] }>>();
+  for (const r of data) {
+    const i = at.get(r.d);
+    if (i === undefined || !r.family || !r.bundle || /^non bundle$/i.test(r.bundle)) continue;
+    const m = by.get(r.family) ?? by.set(r.family, new Map()).get(r.family)!;
+    const b = m.get(r.bundle) ?? m.set(r.bundle, { total: 0, dOrd: days.map(() => 0) }).get(r.bundle)!;
+    b.total += r.ord;
+    b.dOrd[i] += r.ord;
+  }
+  const out: NonNullable<FamilyTrend["bundles"]> = {};
+  for (const [f, m] of by)
+    out[f] = [...m].sort((a, b) => b[1].total - a[1].total || (a[0] < b[0] ? -1 : 1)).slice(0, 6).map(([name, b]) => ({ name, total: b.total, dOrd: b.dOrd }));
+  return out;
 }
 
 /**
@@ -116,7 +164,7 @@ export async function trendFor(ctx: any, teamLead?: string, sales?: string): Pro
     const scopeLead = sales && isTeamScope(sales) ? teamOf(sales) : teamLead;
     const rep = sales && !isTeamScope(sales) ? sales : "";
     const lead = scopeLead && !isCompanyLead(scopeLead) ? scopeLead : "";
-    const key = (viewerCfgKey(ctx) ?? "") + `ftrend2|${end}|${lead}${rep ? `|rep:${rep}` : ""}`;
+    const key = (viewerCfgKey(ctx) ?? "") + `ftrend5|${end}|${lead}${rep ? `|rep:${rep}` : ""}`;
     const hit: string | null = await ctx.runQuery(internal.ingest.getCache, { key });
     if (hit) return JSON.parse(hit);
     const filters: any[] = lead ? [eq(`${O}.team_lead`, lead)] : [];
@@ -141,6 +189,25 @@ export async function trendFor(ctx: any, teamLead?: string, sales?: string): Pro
       rev: num(r, "rev"),
     }));
     const result = buildTrend(data, start, end);
+    // Top bundles per family. Own query: an engine ahead of the Cube model (no bundle rollup yet) must still return the trend.
+    try {
+      const O2 = "order_tests";
+      const brows = await cubeRows(
+        {
+          measures: [`${O2}.orders`],
+          dimensions: [`${O2}.product_family`, `${O2}.bundle_name`],
+          timeDimensions: orderDays(start, end, "day"),
+          filters,
+        },
+        { [`${O2}.orders`]: "ord", [`${O2}.product_family`]: "family", [`${O2}.bundle_name`]: "bundle", [`${O}.order_date`]: "d" },
+      );
+      result.bundles = topBundles(
+        brows.map(r => ({ d: String(r.d ?? ""), family: String(r.family ?? "").trim(), bundle: String(r.bundle ?? "").trim(), ord: Number(r.ord) || 0 })),
+        result.days,
+      );
+    } catch (e) {
+      console.warn("family trend: bundle names unavailable:", (e as Error).message);
+    }
     await ctx.runMutation(internal.ingest.putCache, { key, payload: JSON.stringify(result) });
     return result;
 }

@@ -41,5 +41,15 @@ cubes:
         granularity: day
         partition_granularity: month
         refresh_key: { every: "0 12 * * *", timezone: UTC, incremental: true, update_window: 4000 day }
+      # Orders by bundle name by day (2026-12-07): for "top bundle" in the family trend panel (analytics/familyTrend.ts).
+      # Same grain idea as family_daily (clinic + day) with the bundle name; team_lead lets the team scopes hit it too.
+      - name: bundle_daily
+        type: rollup
+        measures: [order_tests.orders]
+        dimensions: [order_tests.product_family, order_tests.bundle_name, rfm_orders.clinic_id, rfm_orders.team_lead]
+        time_dimension: rfm_orders.order_date
+        granularity: day
+        partition_granularity: month
+        refresh_key: { every: "0 12 * * *", timezone: UTC, incremental: true, update_window: 4000 day }
 # Caveat: rfm_orders.revenue joined to test lines sums correctly only because Cube
 # dedupes by primary key (sample_id); verify against Power BI family totals.
