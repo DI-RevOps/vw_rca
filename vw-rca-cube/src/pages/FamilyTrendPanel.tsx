@@ -3,6 +3,7 @@ import { api } from "@/lib/api";
 import { useRcaAction } from "@/lib/rca";
 import { pw } from "./gatePw";
 import { familyMarkers, KeyFacts, weeklyFacts, StatusPill, statusSentence, useVersions, VersionPanel } from "./FamilyVersions";
+import { pct as shareText, type FamilyMix } from "@/lib/coupon";
 import "./exec.css";
 
 const BAD = "var(--vw-error)";
@@ -15,7 +16,7 @@ const shortDate = (s: string) =>
 
 type Bucket = { k: string; start: string; end: string; partial: boolean };
 type OrderedWith = { family: string; orders: number; share: number; wOrd: number[]; mOrd: number[] };
-type TrendData = { start: string; end: string; weeks: Bucket[]; months: Bucket[]; series: Record<string, { wOrd: number[]; wRev: number[]; mOrd: number[]; mRev: number[] }>; withTop?: Record<string, OrderedWith[]>; total?: { wOrd: number[]; wRev: number[]; mOrd: number[]; mRev: number[] }; both?: Record<string, { wOrd: number[]; mOrd: number[] }> };
+type TrendData = { start: string; end: string; weeks: Bucket[]; months: Bucket[]; series: Record<string, { wOrd: number[]; wRev: number[]; mOrd: number[]; mRev: number[] }>; withTop?: Record<string, OrderedWith[]>; total?: { wOrd: number[]; wRev: number[]; mOrd: number[]; mRev: number[] }; both?: Record<string, { wOrd: number[]; mOrd: number[] }>; days?: string[]; bundles?: Record<string, Array<{ name: string; total: number; dOrd: number[] }>> };
 
 /** What tells the families apart on the chart: colour, dash and a legend swatch, so colour is never the only cue. */
 const LINE = [
@@ -34,8 +35,14 @@ const WITH_STYLE = [
  * add a family to it (a third replaces the oldest); a family on its own also gets the "ordered with" overlays. It does not
  * follow the period tabs. Used by the Overview (`teamLead`) and the Rep View (`sales`).
  */
-export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver }: {
+export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver, mix, mixLabel, mixRange }: {
   families: string[];
+  /** Each family's orders in the period selected on the page: bundle / not bundle and coupon (src/lib/coupon.ts familyMix). */
+  mix?: Record<string, FamilyMix | null>;
+  /** The selected period's name, e.g. "This month · Dec 1 – Dec 7". */
+  mixLabel?: string;
+  /** First and last day of the selected period; omitted or null = the whole year. Picks the top bundle of the period. */
+  mixRange?: { start: string; end: string } | null;
   onToggle: (family: string) => void;
   onClose: () => void;
   teamLead?: string;
@@ -197,7 +204,6 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver }
           <button type="button" className="ev-modal-x" onClick={onClose} aria-label="Close the trend">×</button>
         </div>
       </div>
-
       <div className="ev-trchips" role="group" aria-label="Families on the chart">
         {lines.map(p => (
           <span key={p.family} className="ev-trchip" style={{ borderColor: p.style.color }}>
@@ -236,6 +242,26 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver }
                 <b>{data && p.sr ? `${two ? `${p.family}: ` : ""}${int(p.total)} orders ${p.from > 0 ? "since it started" : "this year"}${lastFull ? ` · ${int(lastFull.raw)} last full ${g}` : ""}` : " "}</b>
                 <StatusPill family={p.family} v={ver} />
               </div>
+              {(() => {
+                const m = mix?.[p.family];
+                if (!m || !mixLabel) return null;
+                // Most-ordered named bundle of this family in the selected period (from the year's top six).
+                let topBundle = "";
+                if (data?.days && data.bundles?.[p.family]) {
+                  let best = 0;
+                  for (const b of data.bundles[p.family]) {
+                    let n = 0;
+                    data.days.forEach((d, i) => { if (!mixRange || (d >= mixRange.start && d <= mixRange.end)) n += b.dOrd[i] ?? 0; });
+                    if (n > best) { best = n; topBundle = b.name; }
+                  }
+                }
+                const parts = [
+                  m.bundle ? `${int(m.bundle.n)} bundle orders (${shareText(m.bundle.share)}${topBundle ? ` – top: ${topBundle}` : ""})` : "",
+                  m.coupon ? `${int(m.coupon.n)} coupon orders (${shareText(m.coupon.share)})` : "",
+                ].filter(Boolean);
+                if (!parts.length) return null;
+                return <div className="fv-headline fv-headline-mix" title={`Of ${int(m.orders)} orders in ${mixLabel}`}><b>{parts.join(" · ")}<span> in {mixLabel}</span></b></div>;
+              })()}
               {sentence ? <div className="fv-sentence">{sentence}</div> : null}
             </div>
           );

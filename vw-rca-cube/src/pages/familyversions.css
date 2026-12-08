@@ -45,3 +45,12 @@
 .fv-lean { margin-top: 14px; }
 .fv-headline b { font-size: 22px; }
 .fv-sentence { font-size: 15px; font-weight: 500; color: var(--text-primary); }
+
+/* Coupon line in the family dialog and on Overview tiles (2026-12, src/lib/coupon.ts). */
+.fv-coupon{margin:4px 0 8px;font-size:12px;color:var(--text-secondary)}.fv-coupon b{color:var(--text-primary);font-weight:600}
+.ev-kpi .ev-coupon{margin-top:2px;font-size:11px;color:var(--text-tertiary)}
+.fv-coupon-pct{font-size:13px;color:var(--text-secondary);margin-left:12px;white-space:nowrap}.fv-coupon-pct b{font-size:20px;color:var(--text-primary);font-weight:700}
+.fv-mix{margin:0 0 10px;padding:8px 12px;border:1px solid var(--vw-gray-10);border-radius:8px;font-size:12px;color:var(--text-secondary)}.fv-mix-k{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--text-tertiary);margin-bottom:4px}.fv-mix-row{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;padding:2px 0}.fv-mix-row b{color:var(--text-primary);font-weight:600}
+
+.fv-headline-mix { margin-top: 2px; }
+.fv-headline-mix b > span { font-weight: 400; color: var(--text-secondary); }
