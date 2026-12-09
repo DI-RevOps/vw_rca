@@ -203,8 +203,8 @@ export const orderRetentionFunnel = scopedQuery({
       }))
       .sort((a, b) => b.priority - a.priority || b.date.localeCompare(a.date));
     // Who signed up (2026-12-09): the window's signups split by onboarding form answer, with the share that ordered within 30
-    // days. Null when the window ends before the form existed, or no signup has answers (Cube without provider_survey).
-    const mix = end >= SURVEY_FROM && windowLeads.some(r => r.ready || r.source || r.ppw) ? { from: SURVEY_FROM, within: ORDER_WITHIN, dims: signupMix(windowLeads, cfg.currentEnd) } : null;
+    // days. Signups before the form existed are left out of the split (`before` counts them). Null when the window ends before the form existed, or no signup has answers (Cube without provider_survey).
+    const mix = end >= SURVEY_FROM && windowLeads.some(r => r.ready || r.source || r.ppw) ? { from: SURVEY_FROM, within: ORDER_WITHIN, before: windowLeads.filter(r => r.date < SURVEY_FROM).length, dims: signupMix(windowLeads.filter(r => r.date >= SURVEY_FROM), cfg.currentEnd) } : null;
 
     // MoM / QoQ per stage — window-independent (Shyam, 2026-09-29): always
     // anchored on the MAIN refresh's latest data date and read from the MAIN

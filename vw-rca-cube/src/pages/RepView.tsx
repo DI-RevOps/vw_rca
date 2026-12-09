@@ -1869,6 +1869,7 @@ export function ProviderRetentionFunnel({ periodId, sales }: { periodId: string;
                   {readySegments(data.mix.dims.ready).map(sg => (
                     <span key={sg.value} className={`rv-rf-seg ${sg.cls}`} style={{ flexGrow: sg.signups }} title={`${sg.value}: ${sg.signups.toLocaleString()} signups`} />
                   ))}
+                  {data.mix.before ? <span className="rv-rf-seg is-before" style={{ flexGrow: data.mix.before }} title={`${data.mix.before.toLocaleString()} signups before the onboarding form existed (${data.mix.from})`} /> : null}
                   <b>{r.n.toLocaleString()}</b>
                 </div>
               ) : (
@@ -5570,7 +5571,7 @@ function LeadTable({ leads, onClose }: { leads: Lead[]; onClose: () => void }) {
 }
 
 type MixRow = { value: string; signups: number; eligible: number; ordered: number; medianDays: number | null };
-type Mix = { from: string; within: number; dims: { ready: MixRow[]; source: MixRow[]; ppw: MixRow[]; cred: MixRow[] } };
+type Mix = { from: string; within: number; before: number; dims: { ready: MixRow[]; source: MixRow[]; ppw: MixRow[]; cred: MixRow[] } };
 const READY_ORDER = ["Patient-driven", "Ready to order", "Wants to learn first", "New to functional", "Other", "No form"];
 const readyClass = (v: string) =>
   v === "Patient-driven" || v === "Ready to order" ? "is-hot" : v === "Wants to learn first" ? "is-warm" : v === "New to functional" ? "is-cool" : "is-none";
@@ -5580,10 +5581,13 @@ function readySegments(rows: MixRow[]) {
 }
 const PPW_ORDER = ["1-3", "4-10", "11-20", "21+", "No form"];
 const rate = (r: { eligible: number; ordered: number }) => (r.eligible ? r.ordered / r.eligible : null);
+/** Fewer matured signups than this and a rate is too noisy to read (one signup moves it by several points). */
+const MIN_MATURE = 15;
 
 /**
  * Who signed up (2026-12-09): the window's signups split by an onboarding-form answer, and how many of each ordered within 30
- * days. For leadership, the quality of the top of the funnel and which channels pay off; for a rep, the same for their book.
+ * days. The bar is that 30-day order rate (the number that tells which signups are worth more); the signup count sits beside it.
+ * For leadership, the quality of the top of the funnel and which channels pay off; for a rep, the same for their book.
  */
 function SignupMix({ mix }: { mix: Mix }) {
   const [dim, setDim] = useState<keyof Mix["dims"]>("ready");
@@ -5591,16 +5595,21 @@ function SignupMix({ mix }: { mix: Mix }) {
   let rows = mix.dims[dim];
   if (dim === "ready") rows = readySegments(rows);
   if (dim === "ppw") rows = [...rows].sort((a, b) => PPW_ORDER.indexOf(a.value) - PPW_ORDER.indexOf(b.value));
-  // Long lists (lead source, credential): the eight biggest, the rest folded into "Other".
+  // Lead source and credential: best 30-day rate first (groups too small to judge, and "No form", last).
+  if (dim === "source" || dim === "cred") {
+    const key = (r: MixRow) => (r.value === "No form" ? -2 : r.eligible >= MIN_MATURE ? rate(r)! : -1);
+    rows = [...rows].sort((a, b) => key(b) - key(a) || b.signups - a.signups);
+  }
+  // Long lists: the eight first, the rest folded into "All others".
   if (rows.length > 9) {
-    const keep = rows.filter(r => r.value !== "No form").slice(0, 8);
-    const rest = rows.filter(r => !keep.includes(r));
-    const other = rest.reduce((t, r) => ({ value: "All others", signups: t.signups + r.signups, eligible: t.eligible + r.eligible, ordered: t.ordered + r.ordered, medianDays: null }), { value: "All others", signups: 0, eligible: 0, ordered: 0, medianDays: null as number | null });
-    rows = [...keep, ...(other.signups ? [other] : [])];
+    const keep = rows.slice(0, 8);
+    const rest = rows.slice(8);
+    const other = rest.reduce((t, r) => ({ ...t, signups: t.signups + r.signups, eligible: t.eligible + r.eligible, ordered: t.ordered + r.ordered }), { value: "All others", signups: 0, eligible: 0, ordered: 0, medianDays: null as number | null });
+    rows = [...keep, other];
   }
   const total = mix.dims.ready.reduce((t, r) => t + r.signups, 0);
   const formed = mix.dims.ready.filter(r => r.value !== "No form");
-  const maxN = Math.max(1, ...rows.map(r => r.signups));
+  const bestRate = Math.max(0.01, ...rows.map(r => (r.eligible >= MIN_MATURE ? rate(r) ?? 0 : 0)));
   // Headline: the share of signups that said they are ready (or that patients ask for the tests), and how they convert vs the rest.
   const hot = formed.filter(r => readyClass(r.value) === "is-hot");
   const cold = formed.filter(r => readyClass(r.value) !== "is-hot");
@@ -5619,24 +5628,35 @@ function SignupMix({ mix }: { mix: Mix }) {
       {f.signups ? (
         <p className="rv-mix-head">
           <b>{Math.round((h.signups / f.signups) * 100)}%</b> of signups with a form said they are ready to order or that patients ask for the tests
-          {hr !== null && cr !== null && h.eligible >= 5 && c.eligible >= 5 ? <>; <b>{Math.round(hr * 100)}%</b> of them ordered within {mix.within} days, vs <b>{Math.round(cr * 100)}%</b> of the rest.</> : "."}
+          {hr !== null && cr !== null && h.eligible >= MIN_MATURE && c.eligible >= MIN_MATURE ? <>; <b>{Math.round(hr * 100)}%</b> of them ordered within {mix.within} days, vs <b>{Math.round(cr * 100)}%</b> of the rest.</> : "."}
         </p>
       ) : null}
       <table className="rv-mix-table">
-        <thead><tr><th>{DIMS.find(d => d[0] === dim)![1]}</th><th>Signups</th><th title={`Signups at least ${mix.within} days old that placed a first order within ${mix.within} days of signing up`}>Ordered ≤{mix.within}d</th><th title="Median days from signup to the first order, for those who have ordered">Median days to order 1</th></tr></thead>
+        <thead><tr><th>{DIMS.find(d => d[0] === dim)![1]}</th><th title={`Of signups at least ${mix.within} days old, the share that placed a first order within ${mix.within} days of signing up`}>Ordered within {mix.within} days</th><th>Signups</th><th title="Median days from signup to the first order, for those who have ordered">Days to 1st order</th></tr></thead>
         <tbody>{rows.map(r => {
           const rr = rate(r);
+          const thin = r.eligible < MIN_MATURE;
           return (
-            <tr key={r.value} className={r.value === "No form" ? "is-dim" : ""}>
+            <tr key={r.value} className={r.value === "No form" || thin ? "is-dim" : ""}>
               <td>{dim === "ready" ? <span className={`rv-ready ${readyClass(r.value)}`}>{r.value}</span> : r.value}</td>
-              <td><span className="rv-mix-bar"><i style={{ width: `${(r.signups / maxN) * 100}%` }} /></span><b>{r.signups.toLocaleString()}</b></td>
-              <td>{rr === null ? <span className="rv-dim" title={`None of these signups is ${mix.within} days old yet`}>too early</span> : <><b>{Math.round(rr * 100)}%</b> <span className="rv-dim rv-small">{r.ordered} of {r.eligible}</span></>}</td>
+              <td>
+                {rr === null || thin ? (
+                  <span className="rv-dim rv-small" title={`Only ${r.eligible} signup${r.eligible === 1 ? "" : "s"} old enough to judge (at least ${MIN_MATURE} needed)`}>{rr === null ? "too early" : `too few to judge · ${r.ordered} of ${r.eligible}`}</span>
+                ) : (
+                  <><span className="rv-mix-bar"><i style={{ width: `${(rr / bestRate) * 100}%` }} /></span><b>{Math.round(rr * 100)}%</b> <span className="rv-dim rv-small">{r.ordered} of {r.eligible}</span></>
+                )}
+              </td>
+              <td>{r.signups.toLocaleString()}</td>
               <td>{r.medianDays !== null ? `${Math.round(r.medianDays)}d` : "—"}</td>
             </tr>
           );
         })}</tbody>
       </table>
-      <p className="rv-dim rv-small">From the provider onboarding form (since {mix.from}; earlier signups show as "No form"). Ordered ≤{mix.within}d counts only signups at least {mix.within} days old, so recent ones do not drag the rate down.</p>
+      <p className="rv-dim rv-small">
+        From the provider onboarding form, which started {mix.from}
+        {mix.before ? `; the ${mix.before.toLocaleString()} signups in this window before then had no form to fill in and are left out` : ""}. "No form" = signed up since but skipped it.
+        The rate counts only signups at least {mix.within} days old, so recent ones do not drag it down.
+      </p>
     </div>
   );
 }
