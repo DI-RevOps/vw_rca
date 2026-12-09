@@ -27,6 +27,7 @@ export function newClinicFunnelGroups(
   return groups;
 }
 
+import { leadPriority, ORDER_WITHIN, signupMix, SURVEY_FROM } from "./survey";
 import { scopeMatcher, repsInScope } from "./scope";
 import { v } from "convex/values";
 import { addDays, diffDays, monthKey, prevMonthKey, quarterKey, prevQuarterKey, quarterStart } from "./dateUtils";
@@ -186,13 +187,24 @@ export const orderRetentionFunnel = scopedQuery({
     const signups = signupRows
       .filter(r => r.date >= start && r.date <= end)
       .reduce((s, r) => s + r.count, 0);
-    // Signups in the window with no order by window end (Shyam, 2026-10-13).
-    const noOrderLeads = (
+    const windowLeads = (
       await Promise.all(scopeReps.map(rep => ctx.db.query("signupLead").withIndex("by_gen_sales", q => q.eq("gen", gen).eq("sales", rep)).collect()))
-    ).flat()
-      .filter(r => r.date >= start && r.date <= end && (!r.firstOrder || r.firstOrder > end))
-      .map(r => ({ id: r.customerId, name: r.name, date: r.date, state: r.state ?? null, practice: r.practice ?? null }))
-      .sort((a, b) => b.date.localeCompare(a.date));
+    ).flat().filter(r => r.date >= start && r.date <= end);
+    // Signups in the window with no order by window end (Shyam, 2026-10-13), with what they said on the onboarding form so a rep
+    // can call the likeliest first (analytics/survey.ts leadPriority; newest first within the same priority).
+    const noOrderLeads = windowLeads
+      .filter(r => !r.firstOrder || r.firstOrder > end)
+      .map(r => ({
+        id: r.customerId, name: r.name, date: r.date, state: r.state ?? null, practice: r.practice ?? null,
+        ready: r.ready ?? null, source: r.source ?? null, ppw: r.ppw ?? null,
+        interests: r.interests ?? [], competitors: r.competitors ?? [],
+        kit: r.kit ?? null, billing: r.billing ?? null, phleb: r.phleb ?? null,
+        priority: leadPriority(r),
+      }))
+      .sort((a, b) => b.priority - a.priority || b.date.localeCompare(a.date));
+    // Who signed up (2026-12-09): the window's signups split by onboarding form answer, with the share that ordered within 30
+    // days. Null when the window ends before the form existed, or no signup has answers (Cube without provider_survey).
+    const mix = end >= SURVEY_FROM && windowLeads.some(r => r.ready || r.source || r.ppw) ? { from: SURVEY_FROM, within: ORDER_WITHIN, dims: signupMix(windowLeads, cfg.currentEnd) } : null;
 
     // MoM / QoQ per stage — window-independent (Shyam, 2026-09-29): always
     // anchored on the MAIN refresh's latest data date and read from the MAIN
@@ -270,6 +282,7 @@ export const orderRetentionFunnel = scopedQuery({
       end,
       signups,
       noOrderLeads,
+      mix,
       clinics: cohort.length,
       stages: stagesWithTrend,
       trendMonth: mKey,

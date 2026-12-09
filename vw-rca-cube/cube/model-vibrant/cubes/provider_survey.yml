@@ -1,0 +1,21 @@
+# Provider onboarding form (2026-12-09): what a new provider told us when they signed up, one row per customer. The form starts
+# 2026-09-09 (about 95% of signups since then). Read once a day by analytics/refresh.ts (about 1.1K rows), joined in memory to
+# the signup leads; the page never queries it. No pre-aggregation: the table is tiny.
+# Only the survey answers are exposed. The source table also holds email, phone and street address: do NOT add those here.
+cubes:
+  - name: provider_survey
+    sql_table: "`vibrant-lab-datamodels`.business_intelligence.hs_contacts_create"
+    dimensions:
+      - { name: customer_id, sql: customer_id, type: number, primary_key: true, public: true }
+      - { name: readiness, sql: functional_testing_familiarity, type: string }
+      - { name: lead_source, sql: lead_source, type: string }
+      - { name: patients_per_week, sql: patients_per_week, type: string }
+      - { name: credentials, sql: credentials, type: string }
+      - { name: practice_location, sql: practice_location, type: string }
+      - { name: interest_tests, sql: interest_tests, type: string }
+      - { name: competitors_used, sql: competitors_used, type: string }
+      - { name: kit_preference, sql: kit_preference, type: string }
+      - { name: billing_preference, sql: billing_preference, type: string }
+      - { name: phlebotomy_preference, sql: phlebotomy_preference, type: string }
+    measures:
+      - { name: count, type: count }

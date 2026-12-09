@@ -1050,3 +1050,30 @@ button.rv-wp-pil.sel{background:#e0e9ff;box-shadow:inset 3px 0 0 #1d4ed8}
 
 /* Coupon share on a product family card (2026-12, src/lib/coupon.ts): quiet, below the expected-orders line. */
 .rv-famcard em.rv-fam-coupon{display:block;margin-top:2px;color:var(--text-tertiary)}
+
+/* Onboarding form (2026-12-09): readiness colours, the split Signup bar, "Who signed up", and the clinic card line. */
+.rv-ready { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.rv-ready.is-hot { background: var(--vw-blue); color: var(--vw-white); }
+.rv-ready.is-warm { background: rgba(42, 120, 214, 0.45); color: var(--text-primary); }
+.rv-ready.is-cool { background: rgba(42, 120, 214, 0.18); color: var(--text-primary); }
+.rv-ready.is-none { background: var(--vw-gray-10); color: var(--text-secondary); }
+.rv-rf-stack { position: relative; padding: 0; background: transparent; }
+.rv-rf-stack .rv-rf-seg { height: 100%; min-width: 2px; }
+.rv-rf-stack .rv-rf-seg + .rv-rf-seg { border-left: 2px solid var(--surface-card, #fff); }
+.rv-rf-seg.is-hot { background: var(--vw-blue); }
+.rv-rf-seg.is-warm { background: rgba(42, 120, 214, 0.6); }
+.rv-rf-seg.is-cool { background: rgba(42, 120, 214, 0.3); }
+.rv-rf-seg.is-none { background: var(--vw-gray-20, #d4d4d4); }
+.rv-rf-stack b { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--vw-white); text-shadow: 0 0 3px rgba(0, 0, 0, 0.45); }
+.rv-mix { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--vw-gray-10); }
+.rv-mix .rv-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.rv-mix h3 { font-size: 14px; margin: 0; }
+.rv-mix-head { font-size: 14px; margin: 8px 0 10px; color: var(--text-secondary); }
+.rv-mix-head b { color: var(--text-primary); }
+.rv-mix-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.rv-mix-table th { text-align: left; font-size: 11px; font-weight: 600; color: var(--text-tertiary); padding: 4px 8px; border-bottom: 1px solid var(--vw-gray-10); }
+.rv-mix-table td { padding: 6px 8px; border-bottom: 1px solid var(--vw-gray-05); vertical-align: middle; }
+.rv-mix-table tr.is-dim td { color: var(--text-tertiary); }
+.rv-mix-bar { display: inline-block; width: 90px; height: 7px; background: var(--vw-gray-05); border-radius: 4px; margin-right: 8px; vertical-align: middle; overflow: hidden; }
+.rv-mix-bar i { display: block; height: 100%; background: var(--vw-blue); border-radius: 4px; }
+.rv-cc-form { margin-top: 10px; padding: 8px 12px; border: 1px solid var(--vw-gray-10); border-radius: 8px; font-size: 13px; display: flex; flex-direction: column; gap: 3px; }
