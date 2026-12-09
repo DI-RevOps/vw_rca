@@ -11,7 +11,7 @@ import { ScorecardGuide, guideIdFor, guideNav, openGuide } from "./ScorecardGuid
 import { CohortFlow } from "./CohortFlow";
 import { LaunchTracker } from "./LaunchTracker";
 import { useVersions, VersionPanel, versionBadge } from "./FamilyVersions";
-import { TrendPanel } from "./FamilyTrendPanel";
+import { MAX_TREND_FAMILIES, TrendPanel } from "./FamilyTrendPanel";
 import { couponRead, familyMix, pct as couponPct } from "@/lib/coupon";
 import { periodRange } from "@/lib/trendPeriod";
 import { LineChart as LineChartIcon } from "lucide-react";
@@ -1863,9 +1863,20 @@ export function ProviderRetentionFunnel({ periodId, sales }: { periodId: string;
               ) : null}
             </div>
             <div className="rv-rf-bar-track rv-step-click" role="button" tabIndex={0} onClick={() => "ids" in r && r.ids && setRl({ label: `${r.label} · ${r.ids.length} clinics`, ids: r.ids })}>
-              <div className="rv-rf-bar" style={{ width: `${Math.max(2, (r.n / top) * 100)}%` }}>
-                <b>{r.n.toLocaleString()}</b>
-              </div>
+              {i === 0 && data.mix ? (
+                // Signup bar split by what the signups said on the onboarding form (readiness), hottest first.
+                <div className="rv-rf-bar rv-rf-stack" style={{ width: `${Math.max(2, (r.n / top) * 100)}%` }}>
+                  {readySegments(data.mix.dims.ready).map(sg => (
+                    <span key={sg.value} className={`rv-rf-seg ${sg.cls}`} style={{ flexGrow: sg.signups }} title={`${sg.value}: ${sg.signups.toLocaleString()} signups`} />
+                  ))}
+                  {data.mix.before ? <span className="rv-rf-seg is-before" style={{ flexGrow: data.mix.before }} title={`${data.mix.before.toLocaleString()} signups before the onboarding form existed (${data.mix.from})`} /> : null}
+                  <b>{r.n.toLocaleString()}</b>
+                </div>
+              ) : (
+                <div className="rv-rf-bar" style={{ width: `${Math.max(2, (r.n / top) * 100)}%` }}>
+                  <b>{r.n.toLocaleString()}</b>
+                </div>
+              )}
             </div>
             <div className="rv-rf-side">
               <span>{i === 0 ? "100%" : `${r.pct}%`}</span>
@@ -1891,6 +1902,7 @@ export function ProviderRetentionFunnel({ periodId, sales }: { periodId: string;
           </div>
         ))}
       </div> : null}
+      {fview === "funnel" && data.mix ? <SignupMix mix={data.mix} /> : null}
       {fview === "sankey" && SHOW_SANKEY && data.stages.length >= 4 ? <NewClinicFlow signups={data.signups} leadCount={data.noOrderLeads?.length} onLeads={() => { setRl(null); setShowLeads(true); }} ids={data.stages.slice(0, 4).map(x => x.ids)} onList={(label, ids) => { setShowLeads(false); setRl({ label: `${label} · ${ids.length} clinics`, ids }); }} /> : null}
       {showLeads && !rl ? <LeadTable leads={data.noOrderLeads ?? []} onClose={() => setShowLeads(false)} /> : null}
       {rl ? <FocusTable label={rl.label} rows={rlQ?.ready ? rlQ.rows : null} onClose={() => setRl(null)} periodId={periodId} sales={sales} /> : null}
@@ -2476,11 +2488,11 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
   const ver = useVersions();
   // The family trend chart (same inline panel as the Overview), scoped to this book. At most two families; a third replaces the oldest.
   const [trendFams, setTrendFams] = useState<string[]>([]);
-  const toggleTrend = (f: string) => setTrendFams(cur => (cur.includes(f) ? cur.filter(x => x !== f) : [...cur, f].slice(-2)));
+  const toggleTrend = (f: string) => setTrendFams(cur => (cur.includes(f) ? cur.filter(x => x !== f) : [...cur, f].slice(-MAX_TREND_FAMILIES)));
   const chartBtn = (family: string) => {
     const on = trendFams.includes(family);
     return (
-      <span role="button" tabIndex={0} aria-pressed={on} className={`ev-chartbtn rv-chartbtn${on ? " is-on" : ""}`} title={on ? `Remove ${family} from the trend chart` : `Show the trend of ${family} (pick two to compare)`} aria-label={`Show the trend of ${family}`} data-tour="rv-trend-btn" onClick={e => { e.stopPropagation(); toggleTrend(family); }} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); toggleTrend(family); } else e.stopPropagation(); }}><LineChartIcon size={14} /></span>
+      <span role="button" tabIndex={0} aria-pressed={on} className={`ev-chartbtn rv-chartbtn${on ? " is-on" : ""}`} title={on ? `Remove ${family} from the trend chart` : `Show the trend of ${family} (pick up to four to compare)`} aria-label={`Show the trend of ${family}`} data-tour="rv-trend-btn" onClick={e => { e.stopPropagation(); toggleTrend(family); }} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); toggleTrend(family); } else e.stopPropagation(); }}><LineChartIcon size={14} /></span>
     );
   };
   const rows0 = pgFailedRows(scoreRows(b, fams, pg, scoped ? { family, clinics: pgd.data?.clinics ?? null, launch: famLaunch } : undefined, tenureSel, fz), pgd);
@@ -3040,6 +3052,20 @@ function ClinicCardBody({ detail, periodId, winLabel }: { detail: Book; periodId
         })()}
         <ClinicalRows clinic={detail.clinic} />
       </div>
+      {detail.signupForm ? (
+        // What the provider said on the onboarding form (recent signups only): what to talk about on the next call.
+        <div className="rv-cc-form" title={`Onboarding form, ${detail.signupForm.name}, signed up ${detail.signupForm.date}`}>
+          <span className="rv-dim rv-small">Signup form · {fmtD(detail.signupForm.date)}</span>
+          <div>
+            {detail.signupForm.ready ? <span className={`rv-ready ${readyClass(detail.signupForm.ready)}`}>{detail.signupForm.ready}</span> : null}
+            {detail.signupForm.interests.length ? <> Interested in <b>{detail.signupForm.interests.join(", ")}</b></> : null}
+            {detail.signupForm.competitors.length ? <> · uses {detail.signupForm.competitors.slice(0, 3).join(", ")}{detail.signupForm.competitors.length > 3 ? ` +${detail.signupForm.competitors.length - 3}` : ""}</> : null}
+          </div>
+          <div className="rv-dim rv-small">
+            {[detail.signupForm.ppw && `${detail.signupForm.ppw} patients/wk`, detail.signupForm.source && `found us via ${detail.signupForm.source}`, detail.signupForm.kit, detail.signupForm.billing, detail.signupForm.phleb].filter(Boolean).join(" · ")}
+          </div>
+        </div>
+      ) : null}
       {detail.fallback ? (
         <div className="rv-modal-grid" style={{ marginTop: 10 }}>
           <div style={{ gridColumn: "1 / -1" }}><span>No orders in {winLabel ?? "this window"} — showing This qtr ({fmtD(detail.fallback.start)} – {fmtD(detail.fallback.end)})</span></div>
@@ -5500,27 +5526,137 @@ export function MiniMeter({ soFar, heading, plan, style, big }: { soFar: number;
 
 /* ── New-clinic drop-off + touch Sankey (Shyam, 2026-10-13) ─────────────── */
 type Touch = { call: number; meeting: number; consult: number; vct: number };
-function LeadTable({ leads, onClose }: { leads: { id: string; name: string; date: string; state: string | null; practice: string | null }[]; onClose: () => void }) {
+type Lead = {
+  id: string; name: string; date: string; state: string | null; practice: string | null;
+  ready?: string | null; source?: string | null; ppw?: string | null; interests?: string[]; competitors?: string[];
+  kit?: string | null; billing?: string | null; phleb?: string | null;
+};
+function LeadTable({ leads, onClose }: { leads: Lead[]; onClose: () => void }) {
   const [q, setQ] = useState("");
   const today = new Date().toISOString().slice(0, 10);
   const days = (d: string) => Math.round((Date.parse(today) - Date.parse(d)) / 864e5);
-  const rows = leads.filter(l => !q || `${l.name} ${l.practice ?? ""} ${l.state ?? ""}`.toLowerCase().includes(q.toLowerCase()));
+  const hasForm = leads.some(l => l.ready || l.source || l.ppw);
+  const rows = leads.filter(l => !q || `${l.name} ${l.practice ?? ""} ${l.state ?? ""} ${l.source ?? ""} ${(l.interests ?? []).join(" ")}`.toLowerCase().includes(q.toLowerCase()));
+  const short = (xs: string[] | undefined, n: number) => (xs?.length ? xs.slice(0, n).join(", ") + (xs.length > n ? ` +${xs.length - n}` : "") : "—");
   return (
     <div className="rca-card rca-drill rv-focus-table">
       <div className="rca-drill-head">
         <div>
           <div className="rca-eyebrow">Signups behind this number</div>
           <div className="rca-drill-title">Signed up, no order yet · {leads.length} signups</div>
-          <div className="rca-sub">Signed up in this window and no order by the window end</div>
+          <div className="rca-sub">Signed up in this window and no order by the window end{hasForm ? ". Likeliest to order first: patients asking for the tests or ready to order, then bigger practices (from the onboarding form)" : ""}</div>
         </div>
         <div className="rca-drill-actions"><button type="button" className="rca-tab" onClick={onClose}>close</button></div>
       </div>
-      <input className="rca-search-input rca-filter-search" placeholder="Find signup…" value={q} onChange={e => setQ(e.target.value)} />
-      <table className="rca-table"><thead><tr><th>Signup</th><th>Practice</th><th>State</th><th>Signed up</th><th>Days since</th></tr></thead>
+      <input className="rca-search-input rca-filter-search" placeholder="Find signup, source or interest…" value={q} onChange={e => setQ(e.target.value)} />
+      <table className="rca-table"><thead><tr><th>Signup</th>{hasForm ? <><th>Readiness</th><th>Patients/wk</th><th>Source</th><th>Interested in</th><th>Uses today</th></> : <th>Practice</th>}<th>State</th><th>Signed up</th><th>Days since</th></tr></thead>
         <tbody>{rows.slice(0, 300).map(l => (
-          <tr key={l.id}><td>{l.name}</td><td>{l.practice ?? "—"}</td><td>{l.state ?? "—"}</td><td>{l.date}</td><td>{days(l.date)}</td></tr>
+          <tr key={l.id} title={hasForm ? [l.kit && `Kit: ${l.kit}`, l.billing && `Billing: ${l.billing}`, l.phleb && `Blood draw: ${l.phleb}`].filter(Boolean).join(" · ") : undefined}>
+            <td>{l.name}</td>
+            {hasForm ? (
+              <>
+                <td>{l.ready ? <span className={`rv-ready ${readyClass(l.ready)}`}>{l.ready}</span> : <span className="rv-dim">no form</span>}</td>
+                <td>{l.ppw ?? "—"}</td>
+                <td>{l.source ?? "—"}</td>
+                <td title={(l.interests ?? []).join(", ")}>{short(l.interests, 3)}</td>
+                <td title={(l.competitors ?? []).join(", ")}>{short(l.competitors, 2)}</td>
+              </>
+            ) : <td>{l.practice ?? "—"}</td>}
+            <td>{l.state ?? "—"}</td><td>{l.date}</td><td>{days(l.date)}</td>
+          </tr>
         ))}</tbody></table>
-      {rows.length > 300 ? <p className="rv-dim rv-small">Showing the 300 most recent of {rows.length}.</p> : null}
+      {rows.length > 300 ? <p className="rv-dim rv-small">Showing the first 300 of {rows.length}.</p> : null}
+    </div>
+  );
+}
+
+type MixRow = { value: string; signups: number; eligible: number; ordered: number; medianDays: number | null };
+type Mix = { from: string; within: number; before: number; dims: { ready: MixRow[]; source: MixRow[]; ppw: MixRow[]; cred: MixRow[] } };
+const READY_ORDER = ["Patient-driven", "Ready to order", "Wants to learn first", "New to functional", "Other", "No form"];
+const readyClass = (v: string) =>
+  v === "Patient-driven" || v === "Ready to order" ? "is-hot" : v === "Wants to learn first" ? "is-warm" : v === "New to functional" ? "is-cool" : "is-none";
+/** The readiness groups in bar order (hottest first), with their colour class. */
+function readySegments(rows: MixRow[]) {
+  return [...rows].sort((a, b) => READY_ORDER.indexOf(a.value) - READY_ORDER.indexOf(b.value)).map(r => ({ ...r, cls: readyClass(r.value) }));
+}
+const PPW_ORDER = ["1-3", "4-10", "11-20", "21+", "No form"];
+const rate = (r: { eligible: number; ordered: number }) => (r.eligible ? r.ordered / r.eligible : null);
+/** Fewer matured signups than this and a rate is too noisy to read (one signup moves it by several points). */
+const MIN_MATURE = 15;
+
+/**
+ * Who signed up (2026-12-09): the window's signups split by an onboarding-form answer, and how many of each ordered within 30
+ * days. The bar is that 30-day order rate (the number that tells which signups are worth more); the signup count sits beside it.
+ * For leadership, the quality of the top of the funnel and which channels pay off; for a rep, the same for their book.
+ */
+function SignupMix({ mix }: { mix: Mix }) {
+  const [dim, setDim] = useState<keyof Mix["dims"]>("ready");
+  const DIMS: Array<[keyof Mix["dims"], string]> = [["ready", "Readiness"], ["source", "Lead source"], ["ppw", "Practice size"], ["cred", "Credential"]];
+  let rows = mix.dims[dim];
+  if (dim === "ready") rows = readySegments(rows);
+  if (dim === "ppw") rows = [...rows].sort((a, b) => PPW_ORDER.indexOf(a.value) - PPW_ORDER.indexOf(b.value));
+  // Lead source and credential: best 30-day rate first (groups too small to judge, and "No form", last).
+  if (dim === "source" || dim === "cred") {
+    const key = (r: MixRow) => (r.value === "No form" ? -2 : r.eligible >= MIN_MATURE ? rate(r)! : -1);
+    rows = [...rows].sort((a, b) => key(b) - key(a) || b.signups - a.signups);
+  }
+  // Long lists: the eight first, the rest folded into "All others".
+  if (rows.length > 9) {
+    const keep = rows.slice(0, 8);
+    const rest = rows.slice(8);
+    const other = rest.reduce((t, r) => ({ ...t, signups: t.signups + r.signups, eligible: t.eligible + r.eligible, ordered: t.ordered + r.ordered }), { value: "All others", signups: 0, eligible: 0, ordered: 0, medianDays: null as number | null });
+    rows = [...keep, other];
+  }
+  const total = mix.dims.ready.reduce((t, r) => t + r.signups, 0);
+  const formed = mix.dims.ready.filter(r => r.value !== "No form");
+  const bestRate = Math.max(0.01, ...rows.map(r => (r.eligible >= MIN_MATURE ? rate(r) ?? 0 : 0)));
+  // Headline: the share of signups that said they are ready (or that patients ask for the tests), and how they convert vs the rest.
+  const hot = formed.filter(r => readyClass(r.value) === "is-hot");
+  const cold = formed.filter(r => readyClass(r.value) !== "is-hot");
+  const sum = (xs: MixRow[]) => xs.reduce((t, r) => ({ signups: t.signups + r.signups, eligible: t.eligible + r.eligible, ordered: t.ordered + r.ordered }), { signups: 0, eligible: 0, ordered: 0 });
+  const h = sum(hot), c = sum(cold), f = sum(formed);
+  const hr = rate(h), cr = rate(c);
+  if (!total) return null;
+  return (
+    <div className="rv-mix">
+      <div className="rv-sec-head">
+        <h3>Who signed up · onboarding form</h3>
+        <div className="rv-chips" role="group" aria-label="Split signups by">
+          {DIMS.map(([k, label]) => <button key={k} type="button" className={dim === k ? "is-on" : ""} onClick={() => setDim(k)}>{label}</button>)}
+        </div>
+      </div>
+      {f.signups ? (
+        <p className="rv-mix-head">
+          <b>{Math.round((h.signups / f.signups) * 100)}%</b> of signups with a form said they are ready to order or that patients ask for the tests
+          {hr !== null && cr !== null && h.eligible >= MIN_MATURE && c.eligible >= MIN_MATURE ? <>; <b>{Math.round(hr * 100)}%</b> of them ordered within {mix.within} days, vs <b>{Math.round(cr * 100)}%</b> of the rest.</> : "."}
+        </p>
+      ) : null}
+      <table className="rv-mix-table">
+        <thead><tr><th>{DIMS.find(d => d[0] === dim)![1]}</th><th title={`Of signups at least ${mix.within} days old, the share that placed a first order within ${mix.within} days of signing up`}>Ordered within {mix.within} days</th><th>Signups</th><th title="Median days from signup to the first order, for those who have ordered">Days to 1st order</th></tr></thead>
+        <tbody>{rows.map(r => {
+          const rr = rate(r);
+          const thin = r.eligible < MIN_MATURE;
+          return (
+            <tr key={r.value} className={r.value === "No form" || thin ? "is-dim" : ""}>
+              <td>{dim === "ready" ? <span className={`rv-ready ${readyClass(r.value)}`}>{r.value}</span> : r.value}</td>
+              <td>
+                {rr === null || thin ? (
+                  <span className="rv-dim rv-small" title={`Only ${r.eligible} signup${r.eligible === 1 ? "" : "s"} old enough to judge (at least ${MIN_MATURE} needed)`}>{rr === null ? "too early" : `too few to judge · ${r.ordered} of ${r.eligible}`}</span>
+                ) : (
+                  <><span className="rv-mix-bar"><i style={{ width: `${(rr / bestRate) * 100}%` }} /></span><b>{Math.round(rr * 100)}%</b> <span className="rv-dim rv-small">{r.ordered} of {r.eligible}</span></>
+                )}
+              </td>
+              <td>{r.signups.toLocaleString()}</td>
+              <td>{r.medianDays !== null ? `${Math.round(r.medianDays)}d` : "—"}</td>
+            </tr>
+          );
+        })}</tbody>
+      </table>
+      <p className="rv-dim rv-small">
+        From the provider onboarding form, which started {mix.from}
+        {mix.before ? `; the ${mix.before.toLocaleString()} signups in this window before then had no form to fill in and are left out` : ""}. "No form" = signed up since but skipped it.
+        The rate counts only signups at least {mix.within} days old, so recent ones do not drag it down.
+      </p>
     </div>
   );
 }

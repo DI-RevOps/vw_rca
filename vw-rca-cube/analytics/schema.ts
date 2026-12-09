@@ -532,6 +532,16 @@ const schema = defineSchema({
     firstOrder: v.optional(v.string()),
     clinic: v.optional(v.string()),
     practice: v.optional(v.string()),
+    // Provider onboarding form answers (analytics/survey.ts); absent before 2026-09-09 or without a form.
+    ready: v.optional(v.string()),
+    source: v.optional(v.string()),
+    ppw: v.optional(v.string()),
+    cred: v.optional(v.string()),
+    interests: v.optional(v.array(v.string())),
+    competitors: v.optional(v.array(v.string())),
+    kit: v.optional(v.string()),
+    billing: v.optional(v.string()),
+    phleb: v.optional(v.string()),
     gen: v.optional(v.number()),
   })
     .index("by_gen", ["gen"])

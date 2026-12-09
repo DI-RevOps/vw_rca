@@ -927,6 +927,16 @@ export const clinicDetail = scopedQuery({
       if (a && a.windowOrders)
         fallback = { periodId: "all", start: cfg.currentStart, end: cfg.currentEnd, orders: a.windowOrders, actual: a.actual, aov: a.aov ?? null, bundleShare: a.bundleShare ?? null };
     }
+    // Onboarding form of the clinic's provider (2026-12-09, analytics/survey.ts), for clinics that signed up in the last 120 days:
+    // what they said they want to test and how they work, for the first calls. The earliest signup with a form on this clinic.
+    const forms = (await ctx.db.query("signupLead").withIndex("by_gen", q => q.eq("gen", cfg.gen ?? 0)).collect())
+      .filter(l => l.clinic === r.clinic && (l.ready || l.interests || l.source || l.kit))
+      .sort((x, y) => x.date.localeCompare(y.date));
+    const f0 = forms[0];
+    const signupForm = f0 && (since(cutoff, f0.date) ?? 999) <= 120
+      ? { date: f0.date, name: f0.name, ready: f0.ready ?? null, source: f0.source ?? null, ppw: f0.ppw ?? null, interests: f0.interests ?? [],
+          competitors: f0.competitors ?? [], kit: f0.kit ?? null, billing: f0.billing ?? null, phleb: f0.phleb ?? null }
+      : null;
     return {
       ready: true as const,
       fallback,
@@ -967,6 +977,7 @@ export const clinicDetail = scopedQuery({
       bundleOrders: r.bundleOrders,
       // Coupon orders in the window (2026-12): null when the snapshot has no coupon data.
       couponOrders: r.couponOrders ?? null,
+      signupForm,
       volume: r.volume,
       aovEffect: r.aovEffect,
       newGroups: r.newGroups,

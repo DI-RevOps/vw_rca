@@ -35,6 +35,7 @@ import { topDownAllocate } from "./topDown";
 import { baselineDays, bestWindow, dayWeight, goalWeights, lookbackOf } from "./goalCurve";
 import { newClinicFunnelGroups } from "./newClinicFunnel";
 import { eq, O, ordersRows, rows as cubeRows } from "./cube";
+import { surveyFieldsOf, type SurveyFields } from "./survey";
 import { dateOf, familyOf, num, splitFamilies, TABLE } from "./powerbi";
 import { labelAtOr, labelDates, lapsingAt, labelDateSpan, labelOf, labelsFor, listMonthOf, pastLabelDates, revenueMonthsFor, tierLists, type TierList } from "./clinicLabels";
 import { cohortHistoryRows } from "./cohortHistory";
@@ -339,6 +340,22 @@ export const refreshData = internalAction({
           "customers.credential": "customers_bq[customer_suffix]",
           "customers.state": "customers_bq[state]",
         });
+      // Provider onboarding form answers (2026-12-09, analytics/survey.ts): ~1.1K rows, read whole once per build and joined to the
+      // signup leads by customer id. An engine ahead of the Cube model (no provider_survey cube yet) builds without them.
+      const pSurvey = cubeRows({
+          dimensions: ["provider_survey.customer_id", "provider_survey.readiness", "provider_survey.lead_source",
+            "provider_survey.patients_per_week", "provider_survey.credentials", "provider_survey.interest_tests",
+            "provider_survey.competitors_used", "provider_survey.kit_preference", "provider_survey.billing_preference",
+            "provider_survey.phlebotomy_preference"],
+          limit: 50000,
+        }, {
+          "provider_survey.customer_id": "id", "provider_survey.readiness": "ready", "provider_survey.lead_source": "source",
+          "provider_survey.patients_per_week": "ppw", "provider_survey.credentials": "cred",
+          "provider_survey.interest_tests": "interests", "provider_survey.competitors_used": "competitors",
+          "provider_survey.kit_preference": "kit", "provider_survey.billing_preference": "billing",
+          "provider_survey.phlebotomy_preference": "phleb",
+        }).then(rs => new Map(rs.map(r => [String(r.id ?? ""), surveyFieldsOf(r)] as const)))
+        .catch(e => { console.warn("provider survey unavailable:", (e as Error).message); return new Map<string, SurveyFields>(); });
       // First order per window signup (Shyam, 2026-10-13): which leads never
       // ordered. rfm_orders carries customer_signup_time per customer; Cube
       // has no MIN over dimensions, so group by clinic/practice and keep the
@@ -1838,6 +1855,7 @@ export const refreshData = internalAction({
           pr: String(r["[pr]"] ?? ""),
         });
       }
+      const survey = await pSurvey;
       const signupLead = (await pSignups).flatMap(r => {
         const date = String(r["customers_bq[customer_signup_time]"] ?? "").slice(0, 10);
         if (!date) return [];
@@ -1856,6 +1874,7 @@ export const refreshData = internalAction({
           ...(o?.fo ? { firstOrder: o.fo } : {}),
           ...(o?.cl && o.cl !== "null" ? { clinic: o.cl } : {}),
           ...(o?.pr && o.pr !== "null" ? { practice: o.pr } : {}),
+          ...(survey.get(customerId) ?? {}),
         }];
       });
 
@@ -2517,6 +2536,22 @@ export const refreshSnapshot = internalAction({
           "customers.credential": "customers_bq[customer_suffix]",
           "customers.state": "customers_bq[state]",
         });
+      // Provider onboarding form answers (2026-12-09, analytics/survey.ts): ~1.1K rows, read whole once per build and joined to the
+      // signup leads by customer id. An engine ahead of the Cube model (no provider_survey cube yet) builds without them.
+      const pSurvey = cubeRows({
+          dimensions: ["provider_survey.customer_id", "provider_survey.readiness", "provider_survey.lead_source",
+            "provider_survey.patients_per_week", "provider_survey.credentials", "provider_survey.interest_tests",
+            "provider_survey.competitors_used", "provider_survey.kit_preference", "provider_survey.billing_preference",
+            "provider_survey.phlebotomy_preference"],
+          limit: 50000,
+        }, {
+          "provider_survey.customer_id": "id", "provider_survey.readiness": "ready", "provider_survey.lead_source": "source",
+          "provider_survey.patients_per_week": "ppw", "provider_survey.credentials": "cred",
+          "provider_survey.interest_tests": "interests", "provider_survey.competitors_used": "competitors",
+          "provider_survey.kit_preference": "kit", "provider_survey.billing_preference": "billing",
+          "provider_survey.phlebotomy_preference": "phleb",
+        }).then(rs => new Map(rs.map(r => [String(r.id ?? ""), surveyFieldsOf(r)] as const)))
+        .catch(e => { console.warn("provider survey unavailable:", (e as Error).message); return new Map<string, SurveyFields>(); });
       // First order per window signup (Shyam, 2026-10-13): which leads never
       // ordered. rfm_orders carries customer_signup_time per customer; Cube
       // has no MIN over dimensions, so group by clinic/practice and keep the
@@ -3983,6 +4018,7 @@ export const refreshSnapshot = internalAction({
           pr: String(r["[pr]"] ?? ""),
         });
       }
+      const survey = await pSurvey;
       const signupLead = (await pSignups).flatMap(r => {
         const date = String(r["customers_bq[customer_signup_time]"] ?? "").slice(0, 10);
         if (!date) return [];
@@ -4001,6 +4037,7 @@ export const refreshSnapshot = internalAction({
           ...(o?.fo ? { firstOrder: o.fo } : {}),
           ...(o?.cl && o.cl !== "null" ? { clinic: o.cl } : {}),
           ...(o?.pr && o.pr !== "null" ? { practice: o.pr } : {}),
+          ...(survey.get(customerId) ?? {}),
         }];
       });
 
