@@ -243,6 +243,7 @@ export const putSignupLead = internalMutation({
         kit: v.optional(v.string()),
         billing: v.optional(v.string()),
         phleb: v.optional(v.string()),
+        rev30: v.optional(v.number()),
       }),
     ),
     gen: v.number(),

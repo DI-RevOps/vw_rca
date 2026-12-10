@@ -542,6 +542,7 @@ const schema = defineSchema({
     kit: v.optional(v.string()),
     billing: v.optional(v.string()),
     phleb: v.optional(v.string()),
+    rev30: v.optional(v.number()),
     gen: v.optional(v.number()),
   })
     .index("by_gen", ["gen"])

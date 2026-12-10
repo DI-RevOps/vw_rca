@@ -27,7 +27,7 @@ export function newClinicFunnelGroups(
   return groups;
 }
 
-import { leadPriority, ORDER_WITHIN, signupMix, SURVEY_FROM } from "./survey";
+import { leadPriority, ORDER_WITHIN, rateWindow, signupMix, SURVEY_FROM } from "./survey";
 import { scopeMatcher, repsInScope } from "./scope";
 import { v } from "convex/values";
 import { addDays, diffDays, monthKey, prevMonthKey, quarterKey, prevQuarterKey, quarterStart } from "./dateUtils";
@@ -187,9 +187,10 @@ export const orderRetentionFunnel = scopedQuery({
     const signups = signupRows
       .filter(r => r.date >= start && r.date <= end)
       .reduce((s, r) => s + r.count, 0);
-    const windowLeads = (
+    const scopeLeads = (
       await Promise.all(scopeReps.map(rep => ctx.db.query("signupLead").withIndex("by_gen_sales", q => q.eq("gen", gen).eq("sales", rep)).collect()))
-    ).flat().filter(r => r.date >= start && r.date <= end);
+    ).flat();
+    const windowLeads = scopeLeads.filter(r => r.date >= start && r.date <= end);
     // Signups in the window with no order by window end (Shyam, 2026-10-13), with what they said on the onboarding form so a rep
     // can call the likeliest first (analytics/survey.ts leadPriority; newest first within the same priority).
     const noOrderLeads = windowLeads
@@ -202,9 +203,18 @@ export const orderRetentionFunnel = scopedQuery({
         priority: leadPriority(r),
       }))
       .sort((a, b) => b.priority - a.priority || b.date.localeCompare(a.date));
-    // Who signed up (2026-12-09): the window's signups split by onboarding form answer, with the share that ordered within 30
-    // days. Signups before the form existed are left out of the split (`before` counts them). Null when the window ends before the form existed, or no signup has answers (Cube without provider_survey).
-    const mix = end >= SURVEY_FROM && windowLeads.some(r => r.ready || r.source || r.ppw) ? { from: SURVEY_FROM, within: ORDER_WITHIN, before: windowLeads.filter(r => r.date < SURVEY_FROM).length, dims: signupMix(windowLeads.filter(r => r.date >= SURVEY_FROM), cfg.currentEnd) } : null;
+    // Who signed up (2026-12-09): the window's signups split by onboarding form answer. The 30-day order rate and first-30-day revenue
+    // come from a trailing group of signups old enough to judge (analytics/survey.ts rateWindow), so a short window still reads.
+    // Signups before the form existed are left out (`before` counts them). Null when the window ends before the form existed, or no
+    // signup has answers (Cube without provider_survey).
+    const rw = rateWindow(cfg.currentEnd);
+    const mix = end >= SURVEY_FROM && windowLeads.some(r => r.ready || r.source || r.ppw)
+      ? {
+          from: SURVEY_FROM, within: ORDER_WITHIN, rateFrom: rw.from, rateTo: rw.to,
+          before: windowLeads.filter(r => r.date < SURVEY_FROM).length,
+          dims: signupMix(windowLeads.filter(r => r.date >= SURVEY_FROM), scopeLeads.filter(r => r.date >= rw.from && r.date <= rw.to), cfg.currentEnd),
+        }
+      : null;
 
     // MoM / QoQ per stage — window-independent (Shyam, 2026-09-29): always
     // anchored on the MAIN refresh's latest data date and read from the MAIN
@@ -254,6 +264,14 @@ export const orderRetentionFunnel = scopedQuery({
     const prevMCounts = pmStart >= coverFrom ? cnt(pmStart, pmEnd) : null;
     const prevQCounts = pqStart >= coverFrom ? cnt(pqStart, pqEnd) : null;
 
+    // Signups, same like-for-like comparison as the stages (month / quarter to date vs the same days of the prior one).
+    const signupsIn = (s0: string, e0: string) => signupRows.filter(r => r.date >= s0 && r.date <= e0).reduce((t, r) => t + r.count, 0);
+    const firstSignupDay = signupRows.reduce((m, r) => (r.date < m ? r.date : m), "9999-12-31");
+    const signupTrend = {
+      momPct: pmStart >= firstSignupDay ? pctChange(signupsIn(mStart, anchor), signupsIn(pmStart, pmEnd)) : null,
+      qoqPct: pqStart >= firstSignupDay ? pctChange(signupsIn(qStart, anchor), signupsIn(pqStart, pqEnd)) : null,
+    };
+
     const stagesWithTrend = stages.map((s, i) => ({
       ...s,
       momPct: curMCounts && prevMCounts ? pctChange(curMCounts[i], prevMCounts[i]) : null,
@@ -281,6 +299,7 @@ export const orderRetentionFunnel = scopedQuery({
       start,
       end,
       signups,
+      signupTrend,
       noOrderLeads,
       mix,
       clinics: cohort.length,
