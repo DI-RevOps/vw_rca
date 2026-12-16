@@ -14,6 +14,7 @@ import { useVersions, VersionPanel, versionBadge } from "./FamilyVersions";
 import { MAX_TREND_FAMILIES, TrendPanel } from "./FamilyTrendPanel";
 import { couponRead, familyMix, pct as couponPct } from "@/lib/coupon";
 import { periodRange } from "@/lib/trendPeriod";
+import { baselineTotal, BASELINE_TOTAL, isBaselineFamily, type BaselineTotal } from "@/lib/baselineTotal";
 import { LineChart as LineChartIcon } from "lucide-react";
 import { useMutation, useQuery } from "convex/react";
 import { useRcaQuery, useRcaAction } from "@/lib/rca";
@@ -2063,9 +2064,13 @@ function scopeRows(rows: Array<{ pillar: string; cells: Cell[] }>, b: Book, hz: 
   }));
 }
 
-function scoreRows(b: Book, fams: Wins, pg?: PGStats | null, scope?: { family: string; clinics: PGClinic[] | null; launch?: Launch }, tenure: TenureKey = "all", fz?: FzResp): Array<{ pillar: string; cells: Cell[] }> {
+function scoreRows(b: Book, fams: Wins, pg?: PGStats | null, scope?: { family: string; clinics: PGClinic[] | null; launch?: Launch }, tenure: TenureKey = "all", fz?: FzResp, baseTot?: { t: BaselineTotal; buyerIds: string[] } | null): Array<{ pillar: string; cells: Cell[] }> {
   const k = b.kpi;
-  const hz: Fam | undefined = pg
+  // No family picked: the Product Growth cell reads all the Baseline tests together (src/lib/baselineTotal.ts).
+  const totB = !scope && baseTot ? baseTot : null;
+  const hz: Fam | undefined = totB
+    ? (totB.t.row as Fam)
+    : pg
     ? (fams?.all ?? []).find((f: Fam) => f.family === pg.family)
     : (fams?.all ?? []).find((f: Fam) => /hormone\s*zoomer/i.test(f.family));
   const rows: Array<{ pillar: string; cells: Cell[] }> = [
@@ -2109,9 +2114,13 @@ function scoreRows(b: Book, fams: Wins, pg?: PGStats | null, scope?: { family: s
           ? {
               label: "Target Product Orders",
               value: hz.orders.toFixed(0),
-              sub: `${hz.family} · ${hz.expectedOrders.toFixed(0)} expected`,
-              ids: pg?.buyerIds, n: hz.orders, u: "n", flow: true, better: 1,
-              tone: vsTone(hz.expectedOrders ? hz.orders / hz.expectedOrders : null),
+              sub: totB
+                ? totB.t.goalFamilies.length
+                  ? `${hz.family} · ${hz.expectedOrders.toFixed(0)} expected (${totB.t.goalFamilies.length} of ${totB.t.families.length} Baselines have a goal)`
+                  : `${hz.family} · no goal yet, the Baselines are new`
+                : `${hz.family} · ${hz.expectedOrders.toFixed(0)} expected`,
+              ids: totB ? totB.buyerIds : pg?.buyerIds, n: hz.orders, u: "n", flow: true, better: 1,
+              tone: totB ? (totB.t.goalFamilies.length ? vsTone((hz.expectedOrders + totB.t.neutralOrders) ? hz.orders / (hz.expectedOrders + totB.t.neutralOrders) : null) : "na") : vsTone(hz.expectedOrders ? hz.orders / hz.expectedOrders : null),
             }
           : NA("Target Product Orders", `no ${pg?.family ?? "Hormone Zoomer"} orders in this book`),
         pg
@@ -2491,6 +2500,8 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
   const launchOf = useMemo(() => new Map((launchQ?.launches ?? []).map(l => [l.family, l])), [launchQ]);
   const isNewFam = (f: string) => launchOf.get(f)?.isNew === true;
   const famLaunch = scoped && isNewFam(family) ? launchOf.get(family) : undefined;
+  // No family picked: the Product Growth dial and cell read all the Baseline tests together.
+  const baseTot = !scoped ? baselineTotOf(fams, pgd.data?.clinics, isNewFam) : null;
   // New versions, relaunches and new tests inside each family (analytics/productVersions.ts).
   const ver = useVersions();
   // The family trend chart (same inline panel as the Overview), scoped to this book. At most two families; a third replaces the oldest.
@@ -2502,7 +2513,7 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
       <span role="button" tabIndex={0} aria-pressed={on} className={`ev-chartbtn rv-chartbtn${on ? " is-on" : ""}`} title={on ? `Remove ${family} from the trend chart` : `Show the trend of ${family} (pick up to four to compare)`} aria-label={`Show the trend of ${family}`} data-tour="rv-trend-btn" onClick={e => { e.stopPropagation(); toggleTrend(family); }} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); toggleTrend(family); } else e.stopPropagation(); }}><LineChartIcon size={14} /></span>
     );
   };
-  const rows0 = pgFailedRows(scoreRows(b, fams, pg, scoped ? { family, clinics: pgd.data?.clinics ?? null, launch: famLaunch } : undefined, tenureSel, fz), pgd);
+  const rows0 = pgFailedRows(scoreRows(b, fams, pg, scoped ? { family, clinics: pgd.data?.clinics ?? null, launch: famLaunch } : undefined, tenureSel, fz, baseTot), pgd);
   // This year's signups have no baseline (new clinics carry none), so Revenue Retention / NRR / Expansion / At-risk have
   // nothing to compare with; for that cut retention is the share of new clinics still ordering (2026-10-18).
   const curCell = (c: Cell): Cell => {
@@ -2532,7 +2543,7 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
     scoped && selFam
       ? { pillar: "Bundle growth", label: `${selFam.family} AOV`, soFar: selFam.orders ? selFam.revenue / selFam.orders : 0, heading: selFam.orders ? selFam.revenue / selFam.orders : 0, plan: famLaunch || !selFam.baselineOrders ? 0 : (selFam.baseline ?? 0) / selFam.baselineOrders, fmt: K, planLbl: famLaunch ? "new · no baseline" : "baseline AOV", famScoped: true }
       : { pillar: "Bundle growth", label: "AOV", soFar: k.aov ?? 0, heading: k.aov ?? 0, plan: k.goalAov ?? k.baselineAov ?? 0, fmt: K, planLbl: k.goalAov ? "goal AOV" : "baseline AOV" },
-    ...(selFam ? [{ pillar: "Product Growth", label: `${selFam.family} orders`, soFar: selFam.orders, heading: selFam.orders * scale, plan: famLaunch ? 0 : selFam.expectedOrders * scale, fmt: (n: number) => n.toFixed(0), planLbl: famLaunch ? "new · no baseline" : "goal", famScoped: scoped }] : []),
+    ...(baseTot ? [{ pillar: "Product Growth", label: BASELINE_TOTAL, soFar: baseTot.t.row.orders, heading: baseTot.t.row.orders * scale, plan: baseTot.t.goalFamilies.length ? (baseTot.t.row.expectedOrders + baseTot.t.neutralOrders) * scale : 0, fmt: (n: number) => n.toFixed(0), planLbl: baseTot.t.goalFamilies.length ? "goal" : "no goal yet · new Baselines", famScoped: false }] : selFam ? [{ pillar: "Product Growth", label: `${selFam.family} orders`, soFar: selFam.orders, heading: selFam.orders * scale, plan: famLaunch ? 0 : selFam.expectedOrders * scale, fmt: (n: number) => n.toFixed(0), planLbl: famLaunch ? "new · no baseline" : "goal", famScoped: scoped }] : []),
     // Retention + Expansion as one dial: revenue from clinics that already ordered in the baseline, against their baseline.
     { pillar: EXISTING, label: "Existing business revenue", soFar: k.existingRevenue ?? 0, heading: tenureSel === "all" && scPace?.existingHeading !== undefined ? scPace.existingHeading : (k.existingRevenue ?? 0) * scale, plan: (k.existingGoal ?? k.existingBaseline ?? 0) * scale, fmt: K, planLbl: k.existingGoal !== undefined ? "goal" : "baseline", allProducts: scoped, tenureTag: tenureSel === "all" ? undefined : tenureLabel(tenureSel, tenureYear) },
     ...(scoped && selFam ? [{ pillar: "Combined", label: `${selFam.family} revenue`, soFar: selFam.revenue, heading: selFam.revenue * scale, plan: famLaunch ? 0 : selFam.expected * scale, fmt: K, planLbl: famLaunch ? "new · no baseline" : "goal", famScoped: true }] : scPace ? [{ pillar: "Combined", label: "Revenue", soFar: scPace.soFar, heading: scPace.heading, plan: scPace.plan, fmt: K, planLbl: "goal" }] : []),
@@ -2540,6 +2551,7 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
   // How many clinics each dial is measured over, by that dial's own logic (they overlap on purpose).
   const bookClinics = (b.allIds ?? []).length;
   const famBuyers = pg ? pg.buyerIds.length : null;
+  const baseBuyers = baseTot ? baseTot.buyerIds.length : null;
   const dialCell = (p: string) => rows.find(r => r.pillar === (p === EXISTING ? "Retention" : p))?.cells[0];
   // Clinics that ordered in this tab. A dial's group (new / existing / the whole book) also holds clinics that did not
   // order in it: they carry a goal and are the "pulling down" side, so the dial shows both counts (2026-10-18).
@@ -2556,7 +2568,7 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
     switch (p) {
       case "New Business": return { n: (b.newIds ?? []).length + (b.reactivatedIds ?? []).length, why: "new + reactivated" };
       case "Bundle growth": return scoped ? { n: famBuyers, why: `ordered ${family}` } : { n: (b.activeIds ?? []).length, why: "ordered in this window" };
-      case "Product Growth": return { n: famBuyers, why: `ordered ${family}` };
+      case "Product Growth": return baseTot ? { n: baseBuyers, why: "ordered a Baseline test" } : { n: famBuyers, why: `ordered ${family}` };
       case EXISTING: return { n: (b.existingIds ?? []).length, why: "existing: ordered in the baseline" };
       default: return scoped ? { n: famBuyers, why: `ordered ${family}` } : { n: bookClinics, why: "existing + new + returning" };
     }
@@ -2890,7 +2902,7 @@ function kpiLibrary(k: Book, b: Book, hz: Fam | undefined, totalRev: number, pg?
     n("Bundle growth", "Stack Penetration", "Orders with 2+ Zoomers.", null, "needs per-order panel mix"),
     n("Bundle growth", "Stack Mix", "Revenue share by panel combination.", null, "needs per-order panel mix"),
     n("Bundle growth", "Zoomers per Order", "Zoomer panels per order.", null, "needs per-order panel mix"),
-    n("Product Growth", "Target Product Orders", "Selected family orders in the window.", hz ? hz.orders.toFixed(0) : null, "no Hormone Zoomer orders"),
+    n("Product Growth", "Target Product Orders", "Selected family orders in the window (all Baseline tests together when no family is picked on the scorecard).", hz ? hz.orders.toFixed(0) : null, "no Hormone Zoomer orders"),
     n("Product Growth", "Target Product Growth %", "Selected family revenue vs its goal.", hz && hz.expected ? SP(hz.revenue / hz.expected - 1) : null, "no baseline"),
     n("Product Growth", "Product Mix %", "Selected family share of revenue.", hz && totalRev ? P(hz.revenue / totalRev, 1) : null, "no Hormone Zoomer orders"),
     n("Product Growth", "Attach Rate", "Orders that attach the target product.", null, "needs per-order panel mix"),
@@ -5093,6 +5105,14 @@ type PGClinic = {
   clinic: string; name: string; win: Record<string, number>; life: Record<string, number>; rev?: Record<string, number>;
   base?: Record<string, number>; baseRev?: Record<string, number>; share?: number; isNew?: boolean; tests?: Array<[string, string]>;
 };
+/** Clinics that ordered any Baseline test in the window (the dial and the cell count these when no family is picked). */
+const baselineBuyers = (clinics: PGClinic[] | undefined | null): string[] =>
+  (clinics ?? []).filter(c => Object.entries(c.win).some(([f, n]) => isBaselineFamily(f) && n > 0)).map(c => c.clinic);
+/** The Total Baseline Orders row plus the clinics behind it, or null where no family-less total applies. */
+const baselineTotOf = (fams: Wins | null | undefined, clinics: PGClinic[] | undefined | null, isNew: (f: string) => boolean): { t: BaselineTotal; buyerIds: string[] } | null => {
+  const t = baselineTotal((fams?.all ?? []) as Fam[], isNew);
+  return t ? { t, buyerIds: baselineBuyers(clinics) } : null;
+};
 const STATUS_RANK = ["STOPPED", "DECLINING", "RESTARTED", "NEW"];
 /** Portfolio status of a clinic for one product family. Statuses are per test and test names run longer than the family
  * ("Hormone Zoomer 2.0" for Hormone Zoomer), so a test counts when it starts with the family name. */
@@ -5825,7 +5845,8 @@ export function useExecScorecard(sales: string, periodId: string | undefined, fa
     const launchOf = new Map((launchQ?.launches ?? []).map(l => [l.family, l]));
     const selFam: Fam | undefined = (fams?.all ?? []).find((f: Fam) => f.family === family);
     const famLaunch = scoped && launchOf.get(family)?.isNew ? launchOf.get(family) : undefined;
-    const rows: Array<{ pillar: string; cells: ExecCell[] }> = pgFailedRows(scoreRows(b, fams, pg, scoped ? { family, clinics: pgd.data?.clinics ?? null, launch: famLaunch as Launch | undefined } : undefined, "all", fz), pgd);
+    const baseTot = !scoped ? baselineTotOf(fams, pgd.data?.clinics, f => launchOf.get(f)?.isNew === true) : null;
+    const rows: Array<{ pillar: string; cells: ExecCell[] }> = pgFailedRows(scoreRows(b, fams, pg, scoped ? { family, clinics: pgd.data?.clinics ?? null, launch: famLaunch as Launch | undefined } : undefined, "all", fz, baseTot), pgd);
     const k = b.kpi;
     const scale = pace?.ratio ?? (pace && pace.elapsedDays ? (pace.elapsedDays + pace.remainingDays) / pace.elapsedDays : 1);
     const newRev = k.newRevenue + (k.reactivatedRevenue ?? 0);
@@ -5845,7 +5866,10 @@ export function useExecScorecard(sales: string, periodId: string | undefined, fa
       scoped && selFam
         ? mk("Bundle growth", `${selFam.family} AOV`, selFam.orders ? selFam.revenue / selFam.orders : 0, selFam.orders ? selFam.revenue / selFam.orders : 0, famLaunch ? 0 : selFam.expectedOrders ? selFam.expected / selFam.expectedOrders : 0, famLaunch ? 0 : selFam.expectedOrders ? selFam.expected / selFam.expectedOrders : 0, famLaunch || !selFam.baselineOrders ? 0 : (selFam.baseline ?? 0) / selFam.baselineOrders, K, famLaunch ? noBase : "goal AOV", { n: famBuyers, why: `ordered ${family}` })
         : mk("Bundle growth", "AOV", k.aov ?? 0, k.aov ?? 0, k.goalAov ?? 0, k.goalAov ?? 0, k.baselineAov ?? 0, K, k.goalAov ? "goal AOV" : "no goal set", { n: (b.activeIds ?? []).length, why: "ordered in this window" }),
-      ...(selFam ? [mk("Product Growth", `${selFam.family} orders`, selFam.orders, selFam.orders * scale, famLaunch ? 0 : selFam.expectedOrders * scale, famLaunch ? 0 : selFam.expectedOrders, famLaunch ? 0 : selFam.baselineOrders ?? 0, num, famLaunch ? noBase : "goal", { n: famBuyers, why: `ordered ${family}` })] : []),
+      ...(baseTot ? [(() => {
+        const bt = baseTot.t, has = bt.goalFamilies.length > 0;
+        return mk("Product Growth", BASELINE_TOTAL, bt.row.orders, bt.row.orders * scale, has ? (bt.row.expectedOrders + bt.neutralOrders) * scale : 0, has ? bt.row.expectedOrders + bt.neutralOrders : 0, has ? (bt.row.baselineOrders ?? 0) + bt.neutralOrders : 0, num, has ? "goal" : "no goal yet · new Baselines", { n: baseTot.buyerIds.length, why: "ordered a Baseline test" });
+      })()] : selFam ? [mk("Product Growth", `${selFam.family} orders`, selFam.orders, selFam.orders * scale, famLaunch ? 0 : selFam.expectedOrders * scale, famLaunch ? 0 : selFam.expectedOrders, famLaunch ? 0 : selFam.baselineOrders ?? 0, num, famLaunch ? noBase : "goal", { n: famBuyers, why: `ordered ${family}` })] : []),
       mk("Existing business", "Existing business revenue", k.existingRevenue ?? 0, pace?.existingHeading !== undefined ? pace.existingHeading : (k.existingRevenue ?? 0) * scale, (k.existingGoal ?? k.existingBaseline ?? 0) * scale, k.existingGoal ?? k.existingBaseline ?? 0, k.existingBaseline ?? 0, K, k.existingGoal !== undefined ? "goal" : "baseline", count(b.existingIds ?? [], "existing: ordered in the baseline"), allP),
       ...(scoped && selFam
         ? [mk("Combined", `${selFam.family} revenue`, selFam.revenue, selFam.revenue * scale, famLaunch ? 0 : selFam.expected * scale, famLaunch ? 0 : selFam.expected, famLaunch ? 0 : selFam.baseline ?? 0, K, famLaunch ? noBase : "goal", { n: famBuyers, why: `ordered ${family}` })]
@@ -5861,6 +5885,15 @@ export function useExecScorecard(sales: string, periodId: string | undefined, fa
       if (c.tone === "na" && c.value === "—") return c;
       if (!SWITCH.has(c.label)) return { ...c, ref: BASE_FIXED.has(c.label) ? "fixed · baseline" : "fixed · own rule" };
       if (famLaunch && c.label !== "AOV") return { ...c, ref: "new · no baseline" };
+      if (c.label === "Target Product Orders" && baseTot) {
+        const bt = baseTot.t, row = bt.row;
+        const out = { ...c, ref: `${word} · ${elapsed ? "to date" : "whole period"}` };
+        if (!bt.goalFamilies.length) return { ...out, ref: "new · no baseline", sub: `${row.family} · no goal yet, the Baselines are new` };
+        const toDate = (mode === "baseline" ? row.baselineOrders ?? 0 : row.expectedOrders) + bt.neutralOrders;
+        if (!toDate || (mode === "goal" && elapsed)) return out;
+        const shown = elapsed ? toDate : toDate * scale;
+        return { ...out, sub: `${row.family} · ${shown.toFixed(0)} ${word}${elapsed ? "" : " for the period"}`, tone: vsTone(row.orders / toDate) };
+      }
       if (c.label === "Target Product Orders" && selFam) {
         const toDate = mode === "baseline" ? selFam.baselineOrders ?? 0 : selFam.expectedOrders;
         const out = { ...c, ref: `${word} · ${elapsed ? "to date" : "whole period"}` };
