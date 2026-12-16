@@ -8,7 +8,7 @@ import { cellDelta, ExecClinicList, type ExecSel, MiniMeter, ProviderRetentionFu
 import { overviewTourAvailable, startOverviewTour } from "@/lib/usertour";
 import { MomentumTile } from "./MomentumTile";
 import { tileMark, useVersions, versionBadge } from "./FamilyVersions";
-import { TrendPanel } from "./FamilyTrendPanel";
+import { MAX_TREND_FAMILIES, TrendPanel } from "./FamilyTrendPanel";
 import { couponRead, familyMix, pct as couponPct } from "@/lib/coupon";
 import { BothMark, TouchCell, TouchDetail, useRepTouches } from "./TeamTouches";
 import { TeamActivity } from "./TeamActivity";
@@ -394,7 +394,7 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(
 function Kpi({ name, value, sub, color, dot, fill, onClick, on, trend, rule, tour, onChart, chartOn, badge, mark, coupon }: { coupon?: string | null; chartOn?: boolean; mark?: "blink" | "behind" | null; badge?: string | null; onChart?: () => void; tour?: string; name: string; value: string; sub: string; color?: string; dot: string; fill?: string; onClick?: () => void; on?: boolean; trend?: Trend | null; rule?: boolean }) {
   return (
     <div data-tour={tour} className={`ev-card ev-kpi ev-t-${fill ?? dotTone(dot)}${onClick ? " ev-click" : ""}${on ? " is-on" : ""}`} onClick={onClick} role={onClick ? "button" : undefined} tabIndex={onClick ? 0 : undefined} onKeyDown={onClick ? e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(); } } : undefined}>
-      <div className="top"><span>{mark === "blink" ? <i className="fv-blink" title="New or relaunched in the last 60 days" /> : null}{name}{mark === "behind" ? <em className="fv-behind" title="Its last 2 full weeks are below its own range over the 13 weeks before (season taken out)">behind trend</em> : null}{rule ? <em className="ev-rule">own rule</em> : null}</span><span className="ev-kpi-end">{onChart ? <button type="button" className={`ev-chartbtn${chartOn ? " is-on" : ""}`} aria-pressed={!!chartOn} title={chartOn ? `Remove ${name} from the trend chart` : `Show the trend of ${name} (pick two to compare)`} aria-label={`Show the trend of ${name}`} data-tour="ov-trend-btn" onClick={e => { e.stopPropagation(); onChart(); }} onKeyDown={e => e.stopPropagation()}><LineChartIcon size={14} /></button> : null}<i className="dot" style={{ background: dot }} /></span></div>
+      <div className="top"><span>{mark === "blink" ? <i className="fv-blink" title="New or relaunched in the last 60 days" /> : null}{name}{mark === "behind" ? <em className="fv-behind" title="Its last 2 full weeks are below its own range over the 13 weeks before (season taken out)">behind trend</em> : null}{rule ? <em className="ev-rule">own rule</em> : null}</span><span className="ev-kpi-end">{onChart ? <button type="button" className={`ev-chartbtn${chartOn ? " is-on" : ""}`} aria-pressed={!!chartOn} title={chartOn ? `Remove ${name} from the trend chart` : `Show the trend of ${name} (pick up to four to compare)`} aria-label={`Show the trend of ${name}`} data-tour="ov-trend-btn" onClick={e => { e.stopPropagation(); onChart(); }} onKeyDown={e => e.stopPropagation()}><LineChartIcon size={14} /></button> : null}<i className="dot" style={{ background: dot }} /></span></div>
       <div className="val" style={{ color: color ?? "var(--text-primary)" }}>{value}</div>
       <div className="sub">{sub}</div>
       {coupon ? <div className="ev-coupon">{coupon}</div> : null}
@@ -436,7 +436,7 @@ export function ExecutiveView({
   // The family whose trend dialog is open (the trend ignores the period tabs).
   // Families on the inline trend chart (at most two; a third replaces the oldest).
   const [trendFams, setTrendFams] = useState<string[]>([]);
-  const toggleTrend = (f: string) => setTrendFams(cur => (cur.includes(f) ? cur.filter(x => x !== f) : [...cur, f].slice(-2)));
+  const toggleTrend = (f: string) => setTrendFams(cur => (cur.includes(f) ? cur.filter(x => x !== f) : [...cur, f].slice(-MAX_TREND_FAMILIES)));
   // New versions, relaunches and new tests inside each family (analytics/productVersions.ts): a badge on the tile, a chart in the trend.
   const ver = useVersions();
   // How the pillar KPIs are drawn, and which goal they are measured against.

@@ -22,7 +22,11 @@ type TrendData = { start: string; end: string; weeks: Bucket[]; months: Bucket[]
 const LINE = [
   { color: "var(--vw-blue-hover)", dash: undefined as string | undefined },
   { color: "var(--fv-with-1)", dash: "7 4" },
+  { color: "var(--fv-with-2)", dash: "2 3" },
+  { color: "rgb(147, 51, 234)", dash: "10 3 2 3" },
 ];
+/** The most families the trend compares at once (the cards' chart icons; a fifth pick replaces the oldest). */
+export const MAX_TREND_FAMILIES = LINE.length;
 /** The "ordered with" lines of a single family, in chip order. */
 const WITH_STYLE = [
   { color: "var(--fv-with-2)", dash: "2 3" },
@@ -55,7 +59,7 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver, 
   const [err, setErr] = useState("");
   const [grain, setGrain] = useState<"week" | "month">("week");
   const [scale, setScale] = useState<"orders" | "peak">("orders");
-  const [cum, setCum] = useState(false);
+  const [cum, setCum] = useState(true);
   const [axis, setAxis] = useState<"launch" | "calendar">("launch");
   const [shown, setShown] = useState<string[]>([]);
   // The overall order volume of the scope on top of the families (right-hand axis), and, for two families, the orders holding either.
@@ -92,7 +96,7 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver, 
     const from = Math.max(0, firstOrd, firstLaunch);
     const leadDate = ver.launches.get(family)?.launch ?? launch;
     const lead = leadDate ? Math.max(0, bucketOf(leadDate)) : from;
-    return { family, sr, all, from, lead, style: LINE[n] ?? LINE[1], total: sr ? sr.wOrd.reduce((t, v) => t + v, 0) : 0 };
+    return { family, sr, all, from, lead, style: LINE[n] ?? LINE[LINE.length - 1], total: sr ? sr.wOrd.reduce((t, v) => t + v, 0) : 0 };
   });
   const origin = per.length ? Math.min(...per.map(p => p.from)) : 0;
   const bk = bkAll.slice(origin);
@@ -103,6 +107,8 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver, 
   };
   const lines = per.map(p => ({ ...p, pts: pointsOf(p.all, aligned ? p.lead : p.from, aligned ? p.lead : origin) }));
   const two = lines.length > 1;
+  /** Three or four families: the facts become a 2 x 2 grid of small tiles (one figure per line) instead of one long line each. */
+  const many = lines.length > 2;
   const peak = scale === "peak" && two;
   const peakOf = (pts: Array<{ v: number }>) => Math.max(1, ...pts.map(q => q.v));
   const norm = (p: (typeof lines)[number], v: number) => (peak ? (v / peakOf(p.pts)) * 100 : v);
@@ -169,6 +175,18 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver, 
     setHov(Math.max(0, Math.min(n - 1, Math.round(((sx - L) / (W - L - R)) * (n - 1)))));
   };
   const toggleWith = (f: string) => setShown(cur => (cur.includes(f) ? cur.filter(h => h !== f) : [...cur, f]));
+  /** Most-ordered named bundle of a family in the selected period (from the year's top six). */
+  const topBundleOf = (family: string) => {
+    let name = "", best = 0;
+    if (data?.days && data.bundles?.[family]) {
+      for (const b of data.bundles[family]) {
+        let n = 0;
+        data.days.forEach((d, i) => { if (!mixRange || (d >= mixRange.start && d <= mixRange.end)) n += b.dOrd[i] ?? 0; });
+        if (n > best) { best = n; name = b.name; }
+      }
+    }
+    return name;
+  };
   const first = lines[0];
   const sub = data && first ? (aligned ? "Weeks since launch (week 0 = launch week)" : `${shortDate(bk[0]?.start ?? data.start)} – ${shortDate(data.end)}${origin > 0 ? ", from when the earliest started selling" : ""}`) : "Loading";
   const kind = cum ? "Cumulative orders" : `Orders per ${g}`;
@@ -177,7 +195,7 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver, 
     <section className="ev-card ev-trendpanel" aria-label="Product family trend" data-tour="ov-trend">
       <div className="ev-trhead">
         <div>
-          <div className="ev-sectitle">Trend{two ? ": comparing two families" : ""}</div>
+          <div className="ev-sectitle">Trend{two ? `: comparing ${["", "", "two", "three", "four"][lines.length] ?? lines.length} families` : ""}</div>
           <div className="ev-secsub" style={{ marginTop: 2 }}>{kind} · {sub}</div>
         </div>
         <div className="ev-trtools">
@@ -220,7 +238,7 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver, 
             All orders{sepOn ? <small className="ev-trax">right axis</small> : null}
           </button>
         ) : null}
-        {two && data?.both ? (
+        {lines.length === 2 && data?.both ? (
           <button type="button" className={`ev-trchip ev-trtoggle${comboOn ? " is-on" : ""}`} aria-pressed={combo} disabled={aligned} style={{ borderColor: "var(--text-primary)" }}
             title="Orders holding either family, each counted once (an order with both is not counted twice)."
             onClick={() => setCombo(o => !o)}>
@@ -228,15 +246,37 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver, 
             Both combined{sepOn ? <small className="ev-trax">left axis</small> : null}
           </button>
         ) : null}
-        {!two ? <span className="ev-trhint">Click the chart icon on a second card to compare it here.</span> : <span className="ev-trhint">A third pick replaces the oldest.</span>}
+        {!two ? <span className="ev-trhint">Click the chart icon on more cards to compare up to {MAX_TREND_FAMILIES} families here.</span> : <span className="ev-trhint">{lines.length < MAX_TREND_FAMILIES ? `Up to ${MAX_TREND_FAMILIES} families. ` : `A ${["", "", "third", "fourth", "fifth"][MAX_TREND_FAMILIES] ?? "next"} pick replaces the oldest.`}</span>}
       </div>
 
-      <div className={`ev-trfacts${two ? " two" : ""}`}>
+      {many && mixLabel && lines.some(p => mix?.[p.family]) ? <div className="ev-trcap">Bundle and coupon orders are for {mixLabel}.</div> : null}
+      <div className={`ev-trfacts${two ? " two" : ""}${many ? " many" : ""}`}>
         {lines.map(p => {
           // The last complete week or month, from the raw orders (not the running total).
           const lastFull = [...p.pts].reverse().find(q => !partialAt(q.ia));
           const sentence = statusSentence(p.family, ver);
           return (
+            many ? (
+              <div key={p.family} className="ev-trfact many" style={{ borderLeftColor: p.style.color }}>
+                <div className="fv-headline"><b>{p.family}</b><StatusPill family={p.family} v={ver} /></div>
+                {data && p.sr ? (
+                  <>
+                    <div className="ev-trstat"><b>{int(p.total)}</b> orders {p.from > 0 ? "since it started" : "this year"}{lastFull ? <> · <b>{int(lastFull.raw)}</b> last full {g}</> : null}</div>
+                    {(() => {
+                      const m = mix?.[p.family];
+                      const top = topBundleOf(p.family);
+                      return m ? (
+                        <>
+                          {m.bundle ? <div className="ev-trstat"><b>{int(m.bundle.n)}</b> bundle orders ({shareText(m.bundle.share)}){top ? <small> top: {top}</small> : null}</div> : null}
+                          {m.coupon ? <div className="ev-trstat"><b>{int(m.coupon.n)}</b> coupon orders ({shareText(m.coupon.share)})</div> : null}
+                        </>
+                      ) : null;
+                    })()}
+                  </>
+                ) : null}
+                {sentence ? <div className="fv-sentence">{sentence}</div> : null}
+              </div>
+            ) : (
             <div key={p.family} className="ev-trfact">
               <div className="fv-headline">
                 <b>{data && p.sr ? `${two ? `${p.family}: ` : ""}${int(p.total)} orders ${p.from > 0 ? "since it started" : "this year"}${lastFull ? ` · ${int(lastFull.raw)} last full ${g}` : ""}` : " "}</b>
@@ -245,16 +285,7 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver, 
               {(() => {
                 const m = mix?.[p.family];
                 if (!m || !mixLabel) return null;
-                // Most-ordered named bundle of this family in the selected period (from the year's top six).
-                let topBundle = "";
-                if (data?.days && data.bundles?.[p.family]) {
-                  let best = 0;
-                  for (const b of data.bundles[p.family]) {
-                    let n = 0;
-                    data.days.forEach((d, i) => { if (!mixRange || (d >= mixRange.start && d <= mixRange.end)) n += b.dOrd[i] ?? 0; });
-                    if (n > best) { best = n; topBundle = b.name; }
-                  }
-                }
+                const topBundle = topBundleOf(p.family);
                 const parts = [
                   m.bundle ? `${int(m.bundle.n)} bundle orders (${shareText(m.bundle.share)}${topBundle ? ` – top: ${topBundle}` : ""})` : "",
                   m.coupon ? `${int(m.coupon.n)} coupon orders (${shareText(m.coupon.share)})` : "",
@@ -264,6 +295,7 @@ export function TrendPanel({ families, onToggle, onClose, teamLead, sales, ver, 
               })()}
               {sentence ? <div className="fv-sentence">{sentence}</div> : null}
             </div>
+            )
           );
         })}
       </div>
