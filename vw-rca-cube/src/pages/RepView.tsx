@@ -68,6 +68,9 @@ const KT = (n: number) => {
 const P = (n: number | null | undefined, d = 0) =>
   n === null || n === undefined ? "—" : `${(n * 100).toFixed(d)}%`;
 const SP = (n: number) => `${n > 0 ? "+" : ""}${(n * 100).toFixed(1)}%`;
+/** Date with the year, for columns that mix old and new dates. */
+const fmtDY = (d?: string | null) =>
+  d ? new Date(`${d.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }) : "";
 const fmtD = (d?: string | null) =>
   d
     ? new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", {
@@ -3467,6 +3470,10 @@ export function FocusTable({
     bundleShare: number;
     baseBundleShare: number;
     bundleDelta: number;
+    /** Latest call, meeting or note on record (any provider of the clinic). */
+    lastTouchDate?: string | null;
+    /** Earliest provider signup of the clinic. */
+    signupDate?: string | null;
   }> | null;
   onClose: () => void;
   periodId: string;
@@ -3484,6 +3491,7 @@ export function FocusTable({
   type FRow = NonNullable<typeof rows>[number];
   const SORTS: Record<string, (r: FRow) => number | string> = {
     clinic: r => r.name.toLowerCase(), state: r => r.state, cohort: r => COHORT[r.cohort] ?? r.cohort,
+    touch: r => r.lastTouchDate ?? "", signup: r => r.signupDate ?? "",
     baseline: r => r.baseline ?? 0, goal: r => r.expected, actual: r => r.actual, orders: r => r.orders, orderDelta: r => r.orderDelta,
     aov: r => r.aov, aovDelta: r => r.aovDelta, bundle: r => r.bundleShare, bundleDelta: r => r.bundleDelta,
     vsBase: r => r.realChange ?? 0, vsGoal: r => r.delta, gap: r => (gap ? gap(r.clinic) : 0),
@@ -3541,6 +3549,8 @@ export function FocusTable({
   const sorted = sortKey
     ? [...filtered].sort((a, b) => {
         const x = SORTS[sortKey](a), y = SORTS[sortKey](b);
+        // A clinic with no date goes last whichever way the column is sorted.
+        if ((sortKey === "touch" || sortKey === "signup") && (x === "" || y === "")) return x === y ? 0 : x === "" ? 1 : -1;
         const c = typeof x === "string" || typeof y === "string" ? String(x).localeCompare(String(y)) : x - y;
         return sortDir === "asc" ? c : -c;
       })
@@ -3656,6 +3666,8 @@ export function FocusTable({
                     {th("clinic", "Clinic")}
                     {th("state", "State")}
                     {th("cohort", "Cohort")}
+                    {th("touch", "Last touch", "", "Latest call, meeting or note on record for the clinic, any of its providers. Click to sort")}
+                    {th("signup", "Signed up", "", "Earliest signup among the clinic's providers that have ordered. Click to sort")}
                     {(extraCols ?? []).map(c => <Fragment key={c.key}>{th(c.key, c.label, "rca-num", c.title, `list-col-${c.key}`)}</Fragment>)}
                     {gap ? th("gap", gapLabel ?? "Orders short", "rca-num", "Orders short of what the clinic's baseline implies: click to sort") : null}
                     {th("baseline", "Baseline", "rca-num", "Mean run rate over the baseline window. Click to sort")}
@@ -3686,6 +3698,8 @@ export function FocusTable({
                         </td>
                         <td>{r.state}</td>
                         <td>{COHORT[r.cohort] ?? r.cohort} <MoveChip move={r.move} prev={r.prevCohort} /></td>
+                        <td>{fmtDY(r.lastTouchDate) || "—"}</td>
+                        <td>{fmtDY(r.signupDate) || "—"}</td>
                         {(extraCols ?? []).map(c => <td key={c.key} className="rca-num">{c.fmt(c.value(r.clinic))}</td>)}
                         {gap ? <td className="rca-num bad">{gap(r.clinic) > 0 ? gap(r.clinic).toFixed(1) : "—"}</td> : null}
                         <td className="rca-num">{r.baseline !== undefined ? K(r.baseline) : "—"}</td>
@@ -3702,7 +3716,7 @@ export function FocusTable({
                       </tr>
                       {expanded === r.clinic ? (
                         <tr className="rca-subrow">
-                          <td colSpan={(gap ? 16 : 15) + (extraCols?.length ?? 0)}>
+                          <td colSpan={(gap ? 18 : 17) + (extraCols?.length ?? 0)}>
                             {expandTop?.(r.clinic)}
                             <ExpandedClinicCard clinic={r.clinic} periodId={periodId} sales={sales} winLabel={winLabel} />
                           </td>

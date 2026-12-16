@@ -141,6 +141,8 @@ export type ClinicRow = {
   /** Rep view (2026-09-28): reorder-cadence and touch inputs, as of cutoff. */
   lastOrderAllTime?: string;
   lastTouchDate?: string;
+  /** Earliest provider signup of the clinic (MIN across its order rows). */
+  signupDate?: string;
   firstOrder?: string;
   /** Expected revenue per calendar day by weekday (0=Sun), P75-adjusted. */
   rateDow?: number[];
@@ -288,6 +290,8 @@ type ClinicMetaRow = {
   vaYtdPct?: number;
   lifetimeDeductionRate?: number;
   lastTouchDate?: string;
+  /** Earliest provider signup of the clinic (MIN across its order rows). */
+  signupDate?: string;
   touchDataAvailable?: boolean;
   medianGapBd?: number;
   bdSinceLastOrder?: number;
@@ -809,6 +813,7 @@ export async function drill(
       monthSeries: m.monthSeries ?? [],
       lastOrderAllTime: m.lastOrderAllTime,
       lastTouchDate: m.lastTouchDate,
+      signupDate: m.signupDate,
       firstOrder: m.firstOrder,
       rateDow: m.rev.map(x => x * gf.rev),
       baseOrdersPerDay: m.ord.reduce((a, b) => a + b, 0) / 7,

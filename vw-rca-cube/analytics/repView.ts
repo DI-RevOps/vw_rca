@@ -1068,6 +1068,7 @@ export const rowsByFocus = scopedQuery({
         firstOrder: r.firstOrder ?? null,
         lastOrderAllTime: r.lastOrderAllTime ?? null,
         lastTouchDate: r.lastTouchDate ?? null,
+        signupDate: r.signupDate ?? null,
         daysSinceLast: since(cutoff, r.lastOrderAllTime),
         daysSinceTouch: since(cutoff, r.lastTouchDate),
         ...(focus === "gzlapsed"
