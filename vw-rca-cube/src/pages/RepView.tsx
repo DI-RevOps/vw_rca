@@ -11,9 +11,10 @@ import { ScorecardGuide, guideIdFor, guideNav, openGuide } from "./ScorecardGuid
 import { CohortFlow } from "./CohortFlow";
 import { LaunchTracker } from "./LaunchTracker";
 import { useVersions, VersionPanel, versionBadge } from "./FamilyVersions";
-import { TrendPanel } from "./FamilyTrendPanel";
+import { MAX_TREND_FAMILIES, TrendPanel } from "./FamilyTrendPanel";
 import { couponRead, familyMix, pct as couponPct } from "@/lib/coupon";
 import { periodRange } from "@/lib/trendPeriod";
+import { baselineTotal, BASELINE_TOTAL, isBaselineFamily, type BaselineTotal } from "@/lib/baselineTotal";
 import { LineChart as LineChartIcon } from "lucide-react";
 import { useMutation, useQuery } from "convex/react";
 import { useRcaQuery, useRcaAction } from "@/lib/rca";
@@ -67,6 +68,9 @@ const KT = (n: number) => {
 const P = (n: number | null | undefined, d = 0) =>
   n === null || n === undefined ? "—" : `${(n * 100).toFixed(d)}%`;
 const SP = (n: number) => `${n > 0 ? "+" : ""}${(n * 100).toFixed(1)}%`;
+/** Date with the year, for columns that mix old and new dates. */
+const fmtDY = (d?: string | null) =>
+  d ? new Date(`${d.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }) : "";
 const fmtD = (d?: string | null) =>
   d
     ? new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", {
@@ -1863,15 +1867,33 @@ export function ProviderRetentionFunnel({ periodId, sales }: { periodId: string;
               ) : null}
             </div>
             <div className="rv-rf-bar-track rv-step-click" role="button" tabIndex={0} onClick={() => "ids" in r && r.ids && setRl({ label: `${r.label} · ${r.ids.length} clinics`, ids: r.ids })}>
-              <div className="rv-rf-bar" style={{ width: `${Math.max(2, (r.n / top) * 100)}%` }}>
-                <b>{r.n.toLocaleString()}</b>
-              </div>
+              {i === 0 && data.mix ? (
+                // Signup bar split by what the signups said on the onboarding form (readiness), hottest first.
+                <div className="rv-rf-bar rv-rf-stack" style={{ width: `${Math.max(2, (r.n / top) * 100)}%` }}>
+                  {readySegments(data.mix.dims.ready).map(sg => (
+                    <span key={sg.value} className={`rv-rf-seg ${sg.cls}`} style={{ flexGrow: sg.signups }} title={`${sg.value}: ${sg.signups.toLocaleString()} signups`} />
+                  ))}
+                  {data.mix.before ? <span className="rv-rf-seg is-before" style={{ flexGrow: data.mix.before }} title={`${data.mix.before.toLocaleString()} signups before the onboarding form existed (${data.mix.from})`} /> : null}
+                  <b>{r.n.toLocaleString()}</b>
+                </div>
+              ) : (
+                <div className="rv-rf-bar" style={{ width: `${Math.max(2, (r.n / top) * 100)}%` }}>
+                  <b>{r.n.toLocaleString()}</b>
+                </div>
+              )}
             </div>
             <div className="rv-rf-side">
               <span>{i === 0 ? "100%" : `${r.pct}%`}</span>
               {"totalRevenue" in r && r.totalRevenue !== undefined ? (
                 <span className="rv-dim rv-small">
                   {K(r.totalRevenue)} · rev {r.medianRevenue !== undefined ? K(Math.round(r.medianRevenue)) : "—"} median
+                </span>
+              ) : null}
+              {i === 0 && data.signupTrend ? (
+                <span className="rv-dim rv-small">
+                  <TrendPct value={data.signupTrend.momPct} label="MoM" title={`${data.trendPrevM} → ${data.trendCurM}`} />
+                  {" · "}
+                  <TrendPct value={data.signupTrend.qoqPct} label="QoQ" title={`${data.trendPrevQ} → ${data.trendCurQ}`} />
                 </span>
               ) : null}
               {i === 0 && data.noOrderLeads?.length ? (
@@ -1891,6 +1913,7 @@ export function ProviderRetentionFunnel({ periodId, sales }: { periodId: string;
           </div>
         ))}
       </div> : null}
+      {fview === "funnel" && data.mix ? <SignupMix mix={data.mix} /> : null}
       {fview === "sankey" && SHOW_SANKEY && data.stages.length >= 4 ? <NewClinicFlow signups={data.signups} leadCount={data.noOrderLeads?.length} onLeads={() => { setRl(null); setShowLeads(true); }} ids={data.stages.slice(0, 4).map(x => x.ids)} onList={(label, ids) => { setShowLeads(false); setRl({ label: `${label} · ${ids.length} clinics`, ids }); }} /> : null}
       {showLeads && !rl ? <LeadTable leads={data.noOrderLeads ?? []} onClose={() => setShowLeads(false)} /> : null}
       {rl ? <FocusTable label={rl.label} rows={rlQ?.ready ? rlQ.rows : null} onClose={() => setRl(null)} periodId={periodId} sales={sales} /> : null}
@@ -2044,9 +2067,13 @@ function scopeRows(rows: Array<{ pillar: string; cells: Cell[] }>, b: Book, hz: 
   }));
 }
 
-function scoreRows(b: Book, fams: Wins, pg?: PGStats | null, scope?: { family: string; clinics: PGClinic[] | null; launch?: Launch }, tenure: TenureKey = "all", fz?: FzResp): Array<{ pillar: string; cells: Cell[] }> {
+function scoreRows(b: Book, fams: Wins, pg?: PGStats | null, scope?: { family: string; clinics: PGClinic[] | null; launch?: Launch }, tenure: TenureKey = "all", fz?: FzResp, baseTot?: { t: BaselineTotal; buyerIds: string[] } | null): Array<{ pillar: string; cells: Cell[] }> {
   const k = b.kpi;
-  const hz: Fam | undefined = pg
+  // No family picked: the Product Growth cell reads all the Baseline tests together (src/lib/baselineTotal.ts).
+  const totB = !scope && baseTot ? baseTot : null;
+  const hz: Fam | undefined = totB
+    ? (totB.t.row as Fam)
+    : pg
     ? (fams?.all ?? []).find((f: Fam) => f.family === pg.family)
     : (fams?.all ?? []).find((f: Fam) => /hormone\s*zoomer/i.test(f.family));
   const rows: Array<{ pillar: string; cells: Cell[] }> = [
@@ -2090,9 +2117,13 @@ function scoreRows(b: Book, fams: Wins, pg?: PGStats | null, scope?: { family: s
           ? {
               label: "Target Product Orders",
               value: hz.orders.toFixed(0),
-              sub: `${hz.family} · ${hz.expectedOrders.toFixed(0)} expected`,
-              ids: pg?.buyerIds, n: hz.orders, u: "n", flow: true, better: 1,
-              tone: vsTone(hz.expectedOrders ? hz.orders / hz.expectedOrders : null),
+              sub: totB
+                ? totB.t.goalFamilies.length
+                  ? `${hz.family} · ${hz.expectedOrders.toFixed(0)} expected (${totB.t.goalFamilies.length} of ${totB.t.families.length} Baselines have a goal)`
+                  : `${hz.family} · no goal yet, the Baselines are new`
+                : `${hz.family} · ${hz.expectedOrders.toFixed(0)} expected`,
+              ids: totB ? totB.buyerIds : pg?.buyerIds, n: hz.orders, u: "n", flow: true, better: 1,
+              tone: totB ? (totB.t.goalFamilies.length ? vsTone((hz.expectedOrders + totB.t.neutralOrders) ? hz.orders / (hz.expectedOrders + totB.t.neutralOrders) : null) : "na") : vsTone(hz.expectedOrders ? hz.orders / hz.expectedOrders : null),
             }
           : NA("Target Product Orders", `no ${pg?.family ?? "Hormone Zoomer"} orders in this book`),
         pg
@@ -2472,18 +2503,20 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
   const launchOf = useMemo(() => new Map((launchQ?.launches ?? []).map(l => [l.family, l])), [launchQ]);
   const isNewFam = (f: string) => launchOf.get(f)?.isNew === true;
   const famLaunch = scoped && isNewFam(family) ? launchOf.get(family) : undefined;
+  // No family picked: the Product Growth dial and cell read all the Baseline tests together.
+  const baseTot = !scoped ? baselineTotOf(fams, pgd.data?.clinics, isNewFam) : null;
   // New versions, relaunches and new tests inside each family (analytics/productVersions.ts).
   const ver = useVersions();
   // The family trend chart (same inline panel as the Overview), scoped to this book. At most two families; a third replaces the oldest.
   const [trendFams, setTrendFams] = useState<string[]>([]);
-  const toggleTrend = (f: string) => setTrendFams(cur => (cur.includes(f) ? cur.filter(x => x !== f) : [...cur, f].slice(-2)));
+  const toggleTrend = (f: string) => setTrendFams(cur => (cur.includes(f) ? cur.filter(x => x !== f) : [...cur, f].slice(-MAX_TREND_FAMILIES)));
   const chartBtn = (family: string) => {
     const on = trendFams.includes(family);
     return (
-      <span role="button" tabIndex={0} aria-pressed={on} className={`ev-chartbtn rv-chartbtn${on ? " is-on" : ""}`} title={on ? `Remove ${family} from the trend chart` : `Show the trend of ${family} (pick two to compare)`} aria-label={`Show the trend of ${family}`} data-tour="rv-trend-btn" onClick={e => { e.stopPropagation(); toggleTrend(family); }} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); toggleTrend(family); } else e.stopPropagation(); }}><LineChartIcon size={14} /></span>
+      <span role="button" tabIndex={0} aria-pressed={on} className={`ev-chartbtn rv-chartbtn${on ? " is-on" : ""}`} title={on ? `Remove ${family} from the trend chart` : `Show the trend of ${family} (pick up to four to compare)`} aria-label={`Show the trend of ${family}`} data-tour="rv-trend-btn" onClick={e => { e.stopPropagation(); toggleTrend(family); }} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); toggleTrend(family); } else e.stopPropagation(); }}><LineChartIcon size={14} /></span>
     );
   };
-  const rows0 = pgFailedRows(scoreRows(b, fams, pg, scoped ? { family, clinics: pgd.data?.clinics ?? null, launch: famLaunch } : undefined, tenureSel, fz), pgd);
+  const rows0 = pgFailedRows(scoreRows(b, fams, pg, scoped ? { family, clinics: pgd.data?.clinics ?? null, launch: famLaunch } : undefined, tenureSel, fz, baseTot), pgd);
   // This year's signups have no baseline (new clinics carry none), so Revenue Retention / NRR / Expansion / At-risk have
   // nothing to compare with; for that cut retention is the share of new clinics still ordering (2026-10-18).
   const curCell = (c: Cell): Cell => {
@@ -2513,7 +2546,7 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
     scoped && selFam
       ? { pillar: "Bundle growth", label: `${selFam.family} AOV`, soFar: selFam.orders ? selFam.revenue / selFam.orders : 0, heading: selFam.orders ? selFam.revenue / selFam.orders : 0, plan: famLaunch || !selFam.baselineOrders ? 0 : (selFam.baseline ?? 0) / selFam.baselineOrders, fmt: K, planLbl: famLaunch ? "new · no baseline" : "baseline AOV", famScoped: true }
       : { pillar: "Bundle growth", label: "AOV", soFar: k.aov ?? 0, heading: k.aov ?? 0, plan: k.goalAov ?? k.baselineAov ?? 0, fmt: K, planLbl: k.goalAov ? "goal AOV" : "baseline AOV" },
-    ...(selFam ? [{ pillar: "Product Growth", label: `${selFam.family} orders`, soFar: selFam.orders, heading: selFam.orders * scale, plan: famLaunch ? 0 : selFam.expectedOrders * scale, fmt: (n: number) => n.toFixed(0), planLbl: famLaunch ? "new · no baseline" : "goal", famScoped: scoped }] : []),
+    ...(baseTot ? [{ pillar: "Product Growth", label: BASELINE_TOTAL, soFar: baseTot.t.row.orders, heading: baseTot.t.row.orders * scale, plan: baseTot.t.goalFamilies.length ? (baseTot.t.row.expectedOrders + baseTot.t.neutralOrders) * scale : 0, fmt: (n: number) => n.toFixed(0), planLbl: baseTot.t.goalFamilies.length ? "goal" : "no goal yet · new Baselines", famScoped: false }] : selFam ? [{ pillar: "Product Growth", label: `${selFam.family} orders`, soFar: selFam.orders, heading: selFam.orders * scale, plan: famLaunch ? 0 : selFam.expectedOrders * scale, fmt: (n: number) => n.toFixed(0), planLbl: famLaunch ? "new · no baseline" : "goal", famScoped: scoped }] : []),
     // Retention + Expansion as one dial: revenue from clinics that already ordered in the baseline, against their baseline.
     { pillar: EXISTING, label: "Existing business revenue", soFar: k.existingRevenue ?? 0, heading: tenureSel === "all" && scPace?.existingHeading !== undefined ? scPace.existingHeading : (k.existingRevenue ?? 0) * scale, plan: (k.existingGoal ?? k.existingBaseline ?? 0) * scale, fmt: K, planLbl: k.existingGoal !== undefined ? "goal" : "baseline", allProducts: scoped, tenureTag: tenureSel === "all" ? undefined : tenureLabel(tenureSel, tenureYear) },
     ...(scoped && selFam ? [{ pillar: "Combined", label: `${selFam.family} revenue`, soFar: selFam.revenue, heading: selFam.revenue * scale, plan: famLaunch ? 0 : selFam.expected * scale, fmt: K, planLbl: famLaunch ? "new · no baseline" : "goal", famScoped: true }] : scPace ? [{ pillar: "Combined", label: "Revenue", soFar: scPace.soFar, heading: scPace.heading, plan: scPace.plan, fmt: K, planLbl: "goal" }] : []),
@@ -2521,6 +2554,7 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
   // How many clinics each dial is measured over, by that dial's own logic (they overlap on purpose).
   const bookClinics = (b.allIds ?? []).length;
   const famBuyers = pg ? pg.buyerIds.length : null;
+  const baseBuyers = baseTot ? baseTot.buyerIds.length : null;
   const dialCell = (p: string) => rows.find(r => r.pillar === (p === EXISTING ? "Retention" : p))?.cells[0];
   // Clinics that ordered in this tab. A dial's group (new / existing / the whole book) also holds clinics that did not
   // order in it: they carry a goal and are the "pulling down" side, so the dial shows both counts (2026-10-18).
@@ -2537,7 +2571,7 @@ function ScorecardTab({ b: bAll, fams, periodLabel, focus, startFam, sales, peri
     switch (p) {
       case "New Business": return { n: (b.newIds ?? []).length + (b.reactivatedIds ?? []).length, why: "new + reactivated" };
       case "Bundle growth": return scoped ? { n: famBuyers, why: `ordered ${family}` } : { n: (b.activeIds ?? []).length, why: "ordered in this window" };
-      case "Product Growth": return { n: famBuyers, why: `ordered ${family}` };
+      case "Product Growth": return baseTot ? { n: baseBuyers, why: "ordered a Baseline test" } : { n: famBuyers, why: `ordered ${family}` };
       case EXISTING: return { n: (b.existingIds ?? []).length, why: "existing: ordered in the baseline" };
       default: return scoped ? { n: famBuyers, why: `ordered ${family}` } : { n: bookClinics, why: "existing + new + returning" };
     }
@@ -2871,7 +2905,7 @@ function kpiLibrary(k: Book, b: Book, hz: Fam | undefined, totalRev: number, pg?
     n("Bundle growth", "Stack Penetration", "Orders with 2+ Zoomers.", null, "needs per-order panel mix"),
     n("Bundle growth", "Stack Mix", "Revenue share by panel combination.", null, "needs per-order panel mix"),
     n("Bundle growth", "Zoomers per Order", "Zoomer panels per order.", null, "needs per-order panel mix"),
-    n("Product Growth", "Target Product Orders", "Selected family orders in the window.", hz ? hz.orders.toFixed(0) : null, "no Hormone Zoomer orders"),
+    n("Product Growth", "Target Product Orders", "Selected family orders in the window (all Baseline tests together when no family is picked on the scorecard).", hz ? hz.orders.toFixed(0) : null, "no Hormone Zoomer orders"),
     n("Product Growth", "Target Product Growth %", "Selected family revenue vs its goal.", hz && hz.expected ? SP(hz.revenue / hz.expected - 1) : null, "no baseline"),
     n("Product Growth", "Product Mix %", "Selected family share of revenue.", hz && totalRev ? P(hz.revenue / totalRev, 1) : null, "no Hormone Zoomer orders"),
     n("Product Growth", "Attach Rate", "Orders that attach the target product.", null, "needs per-order panel mix"),
@@ -3040,6 +3074,20 @@ function ClinicCardBody({ detail, periodId, winLabel }: { detail: Book; periodId
         })()}
         <ClinicalRows clinic={detail.clinic} />
       </div>
+      {detail.signupForm ? (
+        // What the provider said on the onboarding form (recent signups only): what to talk about on the next call.
+        <div className="rv-cc-form" title={`Onboarding form, ${detail.signupForm.name}, signed up ${detail.signupForm.date}`}>
+          <span className="rv-dim rv-small">Signup form · {fmtD(detail.signupForm.date)}</span>
+          <div>
+            {detail.signupForm.ready ? <span className={`rv-ready ${readyClass(detail.signupForm.ready)}`}>{detail.signupForm.ready}</span> : null}
+            {detail.signupForm.interests.length ? <> Interested in <b>{detail.signupForm.interests.join(", ")}</b></> : null}
+            {detail.signupForm.competitors.length ? <> · uses {detail.signupForm.competitors.slice(0, 3).join(", ")}{detail.signupForm.competitors.length > 3 ? ` +${detail.signupForm.competitors.length - 3}` : ""}</> : null}
+          </div>
+          <div className="rv-dim rv-small">
+            {[detail.signupForm.ppw && `${detail.signupForm.ppw} patients/wk`, detail.signupForm.source && `found us via ${detail.signupForm.source}`, detail.signupForm.kit, detail.signupForm.billing, detail.signupForm.phleb].filter(Boolean).join(" · ")}
+          </div>
+        </div>
+      ) : null}
       {detail.fallback ? (
         <div className="rv-modal-grid" style={{ marginTop: 10 }}>
           <div style={{ gridColumn: "1 / -1" }}><span>No orders in {winLabel ?? "this window"} — showing This qtr ({fmtD(detail.fallback.start)} – {fmtD(detail.fallback.end)})</span></div>
@@ -3422,6 +3470,10 @@ export function FocusTable({
     bundleShare: number;
     baseBundleShare: number;
     bundleDelta: number;
+    /** Latest call, meeting or note on record (any provider of the clinic). */
+    lastTouchDate?: string | null;
+    /** Earliest provider signup of the clinic. */
+    signupDate?: string | null;
   }> | null;
   onClose: () => void;
   periodId: string;
@@ -3439,6 +3491,7 @@ export function FocusTable({
   type FRow = NonNullable<typeof rows>[number];
   const SORTS: Record<string, (r: FRow) => number | string> = {
     clinic: r => r.name.toLowerCase(), state: r => r.state, cohort: r => COHORT[r.cohort] ?? r.cohort,
+    touch: r => r.lastTouchDate ?? "", signup: r => r.signupDate ?? "",
     baseline: r => r.baseline ?? 0, goal: r => r.expected, actual: r => r.actual, orders: r => r.orders, orderDelta: r => r.orderDelta,
     aov: r => r.aov, aovDelta: r => r.aovDelta, bundle: r => r.bundleShare, bundleDelta: r => r.bundleDelta,
     vsBase: r => r.realChange ?? 0, vsGoal: r => r.delta, gap: r => (gap ? gap(r.clinic) : 0),
@@ -3496,6 +3549,8 @@ export function FocusTable({
   const sorted = sortKey
     ? [...filtered].sort((a, b) => {
         const x = SORTS[sortKey](a), y = SORTS[sortKey](b);
+        // A clinic with no date goes last whichever way the column is sorted.
+        if ((sortKey === "touch" || sortKey === "signup") && (x === "" || y === "")) return x === y ? 0 : x === "" ? 1 : -1;
         const c = typeof x === "string" || typeof y === "string" ? String(x).localeCompare(String(y)) : x - y;
         return sortDir === "asc" ? c : -c;
       })
@@ -3611,6 +3666,8 @@ export function FocusTable({
                     {th("clinic", "Clinic")}
                     {th("state", "State")}
                     {th("cohort", "Cohort")}
+                    {th("touch", "Last touch", "", "Latest call, meeting or note on record for the clinic, any of its providers. Click to sort")}
+                    {th("signup", "Signed up", "", "Earliest signup among the clinic's providers that have ordered. Click to sort")}
                     {(extraCols ?? []).map(c => <Fragment key={c.key}>{th(c.key, c.label, "rca-num", c.title, `list-col-${c.key}`)}</Fragment>)}
                     {gap ? th("gap", gapLabel ?? "Orders short", "rca-num", "Orders short of what the clinic's baseline implies: click to sort") : null}
                     {th("baseline", "Baseline", "rca-num", "Mean run rate over the baseline window. Click to sort")}
@@ -3641,6 +3698,8 @@ export function FocusTable({
                         </td>
                         <td>{r.state}</td>
                         <td>{COHORT[r.cohort] ?? r.cohort} <MoveChip move={r.move} prev={r.prevCohort} /></td>
+                        <td>{fmtDY(r.lastTouchDate) || "—"}</td>
+                        <td>{fmtDY(r.signupDate) || "—"}</td>
                         {(extraCols ?? []).map(c => <td key={c.key} className="rca-num">{c.fmt(c.value(r.clinic))}</td>)}
                         {gap ? <td className="rca-num bad">{gap(r.clinic) > 0 ? gap(r.clinic).toFixed(1) : "—"}</td> : null}
                         <td className="rca-num">{r.baseline !== undefined ? K(r.baseline) : "—"}</td>
@@ -3657,7 +3716,7 @@ export function FocusTable({
                       </tr>
                       {expanded === r.clinic ? (
                         <tr className="rca-subrow">
-                          <td colSpan={(gap ? 16 : 15) + (extraCols?.length ?? 0)}>
+                          <td colSpan={(gap ? 18 : 17) + (extraCols?.length ?? 0)}>
                             {expandTop?.(r.clinic)}
                             <ExpandedClinicCard clinic={r.clinic} periodId={periodId} sales={sales} winLabel={winLabel} />
                           </td>
@@ -5060,6 +5119,14 @@ type PGClinic = {
   clinic: string; name: string; win: Record<string, number>; life: Record<string, number>; rev?: Record<string, number>;
   base?: Record<string, number>; baseRev?: Record<string, number>; share?: number; isNew?: boolean; tests?: Array<[string, string]>;
 };
+/** Clinics that ordered any Baseline test in the window (the dial and the cell count these when no family is picked). */
+const baselineBuyers = (clinics: PGClinic[] | undefined | null): string[] =>
+  (clinics ?? []).filter(c => Object.entries(c.win).some(([f, n]) => isBaselineFamily(f) && n > 0)).map(c => c.clinic);
+/** The Total Baseline Orders row plus the clinics behind it, or null where no family-less total applies. */
+const baselineTotOf = (fams: Wins | null | undefined, clinics: PGClinic[] | undefined | null, isNew: (f: string) => boolean): { t: BaselineTotal; buyerIds: string[] } | null => {
+  const t = baselineTotal((fams?.all ?? []) as Fam[], isNew);
+  return t ? { t, buyerIds: baselineBuyers(clinics) } : null;
+};
 const STATUS_RANK = ["STOPPED", "DECLINING", "RESTARTED", "NEW"];
 /** Portfolio status of a clinic for one product family. Statuses are per test and test names run longer than the family
  * ("Hormone Zoomer 2.0" for Hormone Zoomer), so a test counts when it starts with the family name. */
@@ -5500,27 +5567,136 @@ export function MiniMeter({ soFar, heading, plan, style, big }: { soFar: number;
 
 /* ── New-clinic drop-off + touch Sankey (Shyam, 2026-10-13) ─────────────── */
 type Touch = { call: number; meeting: number; consult: number; vct: number };
-function LeadTable({ leads, onClose }: { leads: { id: string; name: string; date: string; state: string | null; practice: string | null }[]; onClose: () => void }) {
+type Lead = {
+  id: string; name: string; date: string; state: string | null; practice: string | null;
+  ready?: string | null; source?: string | null; ppw?: string | null; interests?: string[]; competitors?: string[];
+  kit?: string | null; billing?: string | null; phleb?: string | null;
+};
+function LeadTable({ leads, onClose }: { leads: Lead[]; onClose: () => void }) {
   const [q, setQ] = useState("");
   const today = new Date().toISOString().slice(0, 10);
   const days = (d: string) => Math.round((Date.parse(today) - Date.parse(d)) / 864e5);
-  const rows = leads.filter(l => !q || `${l.name} ${l.practice ?? ""} ${l.state ?? ""}`.toLowerCase().includes(q.toLowerCase()));
+  const hasForm = leads.some(l => l.ready || l.source || l.ppw);
+  const rows = leads.filter(l => !q || `${l.name} ${l.practice ?? ""} ${l.state ?? ""} ${l.source ?? ""} ${(l.interests ?? []).join(" ")}`.toLowerCase().includes(q.toLowerCase()));
+  const short = (xs: string[] | undefined, n: number) => (xs?.length ? xs.slice(0, n).join(", ") + (xs.length > n ? ` +${xs.length - n}` : "") : "—");
   return (
     <div className="rca-card rca-drill rv-focus-table">
       <div className="rca-drill-head">
         <div>
           <div className="rca-eyebrow">Signups behind this number</div>
           <div className="rca-drill-title">Signed up, no order yet · {leads.length} signups</div>
-          <div className="rca-sub">Signed up in this window and no order by the window end</div>
+          <div className="rca-sub">Signed up in this window and no order by the window end{hasForm ? ". Likeliest to order first: patients asking for the tests or ready to order, then bigger practices (from the onboarding form)" : ""}</div>
         </div>
         <div className="rca-drill-actions"><button type="button" className="rca-tab" onClick={onClose}>close</button></div>
       </div>
-      <input className="rca-search-input rca-filter-search" placeholder="Find signup…" value={q} onChange={e => setQ(e.target.value)} />
-      <table className="rca-table"><thead><tr><th>Signup</th><th>Practice</th><th>State</th><th>Signed up</th><th>Days since</th></tr></thead>
+      <input className="rca-search-input rca-filter-search" placeholder="Find signup, source or interest…" value={q} onChange={e => setQ(e.target.value)} />
+      <table className="rca-table"><thead><tr><th>Signup</th>{hasForm ? <><th>Readiness</th><th>Patients/wk</th><th>Source</th><th>Interested in</th><th>Uses today</th></> : <th>Practice</th>}<th>State</th><th>Signed up</th><th>Days since</th></tr></thead>
         <tbody>{rows.slice(0, 300).map(l => (
-          <tr key={l.id}><td>{l.name}</td><td>{l.practice ?? "—"}</td><td>{l.state ?? "—"}</td><td>{l.date}</td><td>{days(l.date)}</td></tr>
+          <tr key={l.id} title={hasForm ? [l.kit && `Kit: ${l.kit}`, l.billing && `Billing: ${l.billing}`, l.phleb && `Blood draw: ${l.phleb}`].filter(Boolean).join(" · ") : undefined}>
+            <td>{l.name}</td>
+            {hasForm ? (
+              <>
+                <td>{l.ready ? <span className={`rv-ready ${readyClass(l.ready)}`}>{l.ready}</span> : <span className="rv-dim">no form</span>}</td>
+                <td>{l.ppw ?? "—"}</td>
+                <td>{l.source ?? "—"}</td>
+                <td title={(l.interests ?? []).join(", ")}>{short(l.interests, 3)}</td>
+                <td title={(l.competitors ?? []).join(", ")}>{short(l.competitors, 2)}</td>
+              </>
+            ) : <td>{l.practice ?? "—"}</td>}
+            <td>{l.state ?? "—"}</td><td>{l.date}</td><td>{days(l.date)}</td>
+          </tr>
         ))}</tbody></table>
-      {rows.length > 300 ? <p className="rv-dim rv-small">Showing the 300 most recent of {rows.length}.</p> : null}
+      {rows.length > 300 ? <p className="rv-dim rv-small">Showing the first 300 of {rows.length}.</p> : null}
+    </div>
+  );
+}
+
+type MixRow = { value: string; signups: number; eligible: number; ordered: number; medianDays: number | null; rev30: number };
+type Mix = { from: string; within: number; rateFrom: string; rateTo: string; before: number; dims: { ready: MixRow[]; source: MixRow[]; ppw: MixRow[]; cred: MixRow[] } };
+const READY_ORDER = ["Patient-driven", "Ready to order", "Wants to learn first", "New to functional", "Other", "No form"];
+const readyClass = (v: string) =>
+  v === "Patient-driven" || v === "Ready to order" ? "is-hot" : v === "Wants to learn first" ? "is-warm" : v === "New to functional" ? "is-cool" : "is-none";
+/** The readiness groups in bar order (hottest first), with their colour class. */
+function readySegments(rows: MixRow[]) {
+  return [...rows].sort((a, b) => READY_ORDER.indexOf(a.value) - READY_ORDER.indexOf(b.value)).map(r => ({ ...r, cls: readyClass(r.value) }));
+}
+const PPW_ORDER = ["1-3", "4-10", "11-20", "21+", "No form"];
+const rate = (r: { eligible: number; ordered: number }) => (r.eligible ? r.ordered / r.eligible : null);
+/** Fewer matured signups than this and a rate is too noisy to read (one signup moves it by several points). */
+const MIN_MATURE = 15;
+
+/**
+ * Who signed up (2026-12-09): the window's signups split by an onboarding-form answer, and how many of each ordered within 30
+ * days. The bar is that 30-day order rate (the number that tells which signups are worth more); the signup count sits beside it.
+ * For leadership, the quality of the top of the funnel and which channels pay off; for a rep, the same for their book.
+ */
+function SignupMix({ mix }: { mix: Mix }) {
+  const [dim, setDim] = useState<keyof Mix["dims"]>("ready");
+  const DIMS: Array<[keyof Mix["dims"], string]> = [["ready", "Readiness"], ["source", "Lead source"], ["ppw", "Practice size"], ["cred", "Credential"]];
+  let rows = mix.dims[dim];
+  if (dim === "ready") rows = readySegments(rows);
+  if (dim === "ppw") rows = [...rows].sort((a, b) => PPW_ORDER.indexOf(a.value) - PPW_ORDER.indexOf(b.value));
+  // Lead source and credential: best 30-day rate first (groups too small to judge, and "No form", last).
+  if (dim === "source" || dim === "cred") {
+    const key = (r: MixRow) => (r.value === "No form" ? -2 : r.eligible >= MIN_MATURE ? rate(r)! : -1);
+    rows = [...rows].sort((a, b) => key(b) - key(a) || b.signups - a.signups);
+  }
+  // Long lists: the eight first, the rest folded into "All others".
+  if (rows.length > 9) {
+    const keep = rows.slice(0, 8);
+    const rest = rows.slice(8);
+    const other = rest.reduce((t, r) => ({ ...t, signups: t.signups + r.signups, eligible: t.eligible + r.eligible, ordered: t.ordered + r.ordered, rev30: t.rev30 + r.rev30 }), { value: "All others", signups: 0, eligible: 0, ordered: 0, medianDays: null as number | null, rev30: 0 });
+    rows = [...keep, other];
+  }
+  const total = mix.dims.ready.reduce((t, r) => t + r.signups, 0);
+  const formed = mix.dims.ready.filter(r => r.value !== "No form");
+  const bestRate = Math.max(0.01, ...rows.map(r => (r.eligible >= MIN_MATURE ? rate(r) ?? 0 : 0)));
+  // Headline: the share of signups that said they are ready (or that patients ask for the tests), and how they convert vs the rest.
+  const hot = formed.filter(r => readyClass(r.value) === "is-hot");
+  const cold = formed.filter(r => readyClass(r.value) !== "is-hot");
+  const sum = (xs: MixRow[]) => xs.reduce((t, r) => ({ signups: t.signups + r.signups, eligible: t.eligible + r.eligible, ordered: t.ordered + r.ordered }), { signups: 0, eligible: 0, ordered: 0 });
+  const h = sum(hot), c = sum(cold), f = sum(formed);
+  const hr = rate(h), cr = rate(c);
+  if (!total) return null;
+  return (
+    <div className="rv-mix">
+      <div className="rv-sec-head">
+        <h3>Who signed up · onboarding form</h3>
+        <div className="rv-chips" role="group" aria-label="Split signups by">
+          {DIMS.map(([k, label]) => <button key={k} type="button" className={dim === k ? "is-on" : ""} onClick={() => setDim(k)}>{label}</button>)}
+        </div>
+      </div>
+      {f.signups ? (
+        <p className="rv-mix-head">
+          <b>{Math.round((h.signups / f.signups) * 100)}%</b> of signups with a form said they are ready to order or that patients ask for the tests
+          {hr !== null && cr !== null && h.eligible >= MIN_MATURE && c.eligible >= MIN_MATURE ? <>; <b>{Math.round(hr * 100)}%</b> of them ordered within {mix.within} days, vs <b>{Math.round(cr * 100)}%</b> of the rest.</> : "."}
+        </p>
+      ) : null}
+      <table className="rv-mix-table">
+        <thead><tr><th>{DIMS.find(d => d[0] === dim)![1]}</th><th title={`Of recent signups old enough to judge, the share that placed a first order within ${mix.within} days`}>Ordered within {mix.within} days</th><th title={`Revenue in the first ${mix.within} days, per signup`}>Revenue per signup</th><th>Signups</th><th title="Median days from signup to the first order, for those who have ordered">Days to 1st order</th></tr></thead>
+        <tbody>{rows.map(r => {
+          const rr = rate(r);
+          const thin = r.eligible < MIN_MATURE;
+          return (
+            <tr key={r.value} className={r.value === "No form" || thin ? "is-dim" : ""}>
+              <td>{dim === "ready" ? <span className={`rv-ready ${readyClass(r.value)}`}>{r.value}</span> : r.value}</td>
+              <td>
+                {rr === null || thin ? (
+                  <span className="rv-dim rv-small" title={`Only ${r.eligible} signup${r.eligible === 1 ? "" : "s"} old enough to judge (at least ${MIN_MATURE} needed)`}>{rr === null ? "too early" : `too few to judge · ${r.ordered} of ${r.eligible}`}</span>
+                ) : (
+                  <><span className="rv-mix-bar"><i style={{ width: `${(rr / bestRate) * 100}%` }} /></span><b>{Math.round(rr * 100)}%</b> <span className="rv-dim rv-small">{r.ordered} of {r.eligible}</span></>
+                )}
+              </td>
+              <td>{thin || !r.eligible ? <span className="rv-dim">—</span> : K(Math.round(r.rev30 / r.eligible))}</td>
+              <td>{r.signups.toLocaleString()}</td>
+              <td>{r.medianDays !== null ? `${Math.round(r.medianDays)}d` : "—"}</td>
+            </tr>
+          );
+        })}</tbody>
+      </table>
+      <p className="rv-dim rv-small">
+        Order rates use signups from {fmtD(mix.rateFrom)} to {fmtD(mix.rateTo)}, so they hold steady on a short period. The form started {fmtD(mix.from)}.
+      </p>
     </div>
   );
 }
@@ -5683,7 +5859,8 @@ export function useExecScorecard(sales: string, periodId: string | undefined, fa
     const launchOf = new Map((launchQ?.launches ?? []).map(l => [l.family, l]));
     const selFam: Fam | undefined = (fams?.all ?? []).find((f: Fam) => f.family === family);
     const famLaunch = scoped && launchOf.get(family)?.isNew ? launchOf.get(family) : undefined;
-    const rows: Array<{ pillar: string; cells: ExecCell[] }> = pgFailedRows(scoreRows(b, fams, pg, scoped ? { family, clinics: pgd.data?.clinics ?? null, launch: famLaunch as Launch | undefined } : undefined, "all", fz), pgd);
+    const baseTot = !scoped ? baselineTotOf(fams, pgd.data?.clinics, f => launchOf.get(f)?.isNew === true) : null;
+    const rows: Array<{ pillar: string; cells: ExecCell[] }> = pgFailedRows(scoreRows(b, fams, pg, scoped ? { family, clinics: pgd.data?.clinics ?? null, launch: famLaunch as Launch | undefined } : undefined, "all", fz, baseTot), pgd);
     const k = b.kpi;
     const scale = pace?.ratio ?? (pace && pace.elapsedDays ? (pace.elapsedDays + pace.remainingDays) / pace.elapsedDays : 1);
     const newRev = k.newRevenue + (k.reactivatedRevenue ?? 0);
@@ -5703,7 +5880,10 @@ export function useExecScorecard(sales: string, periodId: string | undefined, fa
       scoped && selFam
         ? mk("Bundle growth", `${selFam.family} AOV`, selFam.orders ? selFam.revenue / selFam.orders : 0, selFam.orders ? selFam.revenue / selFam.orders : 0, famLaunch ? 0 : selFam.expectedOrders ? selFam.expected / selFam.expectedOrders : 0, famLaunch ? 0 : selFam.expectedOrders ? selFam.expected / selFam.expectedOrders : 0, famLaunch || !selFam.baselineOrders ? 0 : (selFam.baseline ?? 0) / selFam.baselineOrders, K, famLaunch ? noBase : "goal AOV", { n: famBuyers, why: `ordered ${family}` })
         : mk("Bundle growth", "AOV", k.aov ?? 0, k.aov ?? 0, k.goalAov ?? 0, k.goalAov ?? 0, k.baselineAov ?? 0, K, k.goalAov ? "goal AOV" : "no goal set", { n: (b.activeIds ?? []).length, why: "ordered in this window" }),
-      ...(selFam ? [mk("Product Growth", `${selFam.family} orders`, selFam.orders, selFam.orders * scale, famLaunch ? 0 : selFam.expectedOrders * scale, famLaunch ? 0 : selFam.expectedOrders, famLaunch ? 0 : selFam.baselineOrders ?? 0, num, famLaunch ? noBase : "goal", { n: famBuyers, why: `ordered ${family}` })] : []),
+      ...(baseTot ? [(() => {
+        const bt = baseTot.t, has = bt.goalFamilies.length > 0;
+        return mk("Product Growth", BASELINE_TOTAL, bt.row.orders, bt.row.orders * scale, has ? (bt.row.expectedOrders + bt.neutralOrders) * scale : 0, has ? bt.row.expectedOrders + bt.neutralOrders : 0, has ? (bt.row.baselineOrders ?? 0) + bt.neutralOrders : 0, num, has ? "goal" : "no goal yet · new Baselines", { n: baseTot.buyerIds.length, why: "ordered a Baseline test" });
+      })()] : selFam ? [mk("Product Growth", `${selFam.family} orders`, selFam.orders, selFam.orders * scale, famLaunch ? 0 : selFam.expectedOrders * scale, famLaunch ? 0 : selFam.expectedOrders, famLaunch ? 0 : selFam.baselineOrders ?? 0, num, famLaunch ? noBase : "goal", { n: famBuyers, why: `ordered ${family}` })] : []),
       mk("Existing business", "Existing business revenue", k.existingRevenue ?? 0, pace?.existingHeading !== undefined ? pace.existingHeading : (k.existingRevenue ?? 0) * scale, (k.existingGoal ?? k.existingBaseline ?? 0) * scale, k.existingGoal ?? k.existingBaseline ?? 0, k.existingBaseline ?? 0, K, k.existingGoal !== undefined ? "goal" : "baseline", count(b.existingIds ?? [], "existing: ordered in the baseline"), allP),
       ...(scoped && selFam
         ? [mk("Combined", `${selFam.family} revenue`, selFam.revenue, selFam.revenue * scale, famLaunch ? 0 : selFam.expected * scale, famLaunch ? 0 : selFam.expected, famLaunch ? 0 : selFam.baseline ?? 0, K, famLaunch ? noBase : "goal", { n: famBuyers, why: `ordered ${family}` })]
@@ -5719,6 +5899,15 @@ export function useExecScorecard(sales: string, periodId: string | undefined, fa
       if (c.tone === "na" && c.value === "—") return c;
       if (!SWITCH.has(c.label)) return { ...c, ref: BASE_FIXED.has(c.label) ? "fixed · baseline" : "fixed · own rule" };
       if (famLaunch && c.label !== "AOV") return { ...c, ref: "new · no baseline" };
+      if (c.label === "Target Product Orders" && baseTot) {
+        const bt = baseTot.t, row = bt.row;
+        const out = { ...c, ref: `${word} · ${elapsed ? "to date" : "whole period"}` };
+        if (!bt.goalFamilies.length) return { ...out, ref: "new · no baseline", sub: `${row.family} · no goal yet, the Baselines are new` };
+        const toDate = (mode === "baseline" ? row.baselineOrders ?? 0 : row.expectedOrders) + bt.neutralOrders;
+        if (!toDate || (mode === "goal" && elapsed)) return out;
+        const shown = elapsed ? toDate : toDate * scale;
+        return { ...out, sub: `${row.family} · ${shown.toFixed(0)} ${word}${elapsed ? "" : " for the period"}`, tone: vsTone(row.orders / toDate) };
+      }
       if (c.label === "Target Product Orders" && selFam) {
         const toDate = mode === "baseline" ? selFam.baselineOrders ?? 0 : selFam.expectedOrders;
         const out = { ...c, ref: `${word} · ${elapsed ? "to date" : "whole period"}` };

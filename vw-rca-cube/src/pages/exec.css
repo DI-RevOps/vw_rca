@@ -291,3 +291,15 @@
 .ev-trcontrib td, .ev-trcontrib thead th:not(:first-child) { text-align: right; padding: 3px 0 3px 14px; }
 .ev-trcontrib tr.all th, .ev-trcontrib tr.all td { font-weight: 600; color: var(--text-primary); }
 .ev-trax { font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-tertiary); border-left: 1px solid var(--vw-gray-10); padding-left: 6px; }
+
+/* Three or four families: a 2 x 2 grid of tiles, one figure per line, each with the colour of its line on the chart. */
+.ev-trcap { font-size: 12px; color: var(--text-tertiary); margin: 6px 0 0; }
+.ev-trfacts.many { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 20px; margin: 8px 0 6px; }
+.ev-trfact.many { border: 1px solid var(--vw-gray-10); border-left: 4px solid var(--vw-gray-30); border-radius: 8px; padding: 10px 14px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ev-trfact.many .fv-headline { margin-top: 0; }
+.ev-trfact.many .fv-headline b { font-size: 16px; line-height: 1.3; }
+.ev-trstat { font-size: 14px; line-height: 1.45; color: var(--text-secondary); }
+.ev-trstat b { font-size: 15px; font-weight: 600; color: var(--text-primary); }
+.ev-trstat small { display: block; font-size: 12px; color: var(--text-tertiary); overflow-wrap: anywhere; }
+.ev-trfact.many .fv-sentence { font-size: 12px; margin-top: 2px; }
+@media (max-width: 720px) { .ev-trfacts.many { grid-template-columns: 1fr; } }
