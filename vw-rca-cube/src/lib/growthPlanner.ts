@@ -19,7 +19,7 @@ export type PlannerState = {
 
 export const DEFAULTS = core.DEFAULTS as PlanInputs;
 export const PRODUCTS = core.PRODUCTS as { key: string; name: string; base: number; value: number }[];
-export const COMBOS = core.COMBOS as { key: string; fams: string[]; wd: number; aov: number }[];
+export const COMBOS = core.COMBOS as { key: string; name: string; fams: string[]; wd: number; aov: number }[];
 export const SPLITS = core.SPLITS as Record<string, { t1: number; t2: number; t3: number; ot: number; single: number }>;
 export const SOLVE_SHARES = { bundle: 0.45, products: 0.47, funnel: 0.07 };
 export const QS = core.QS as string[];
@@ -97,3 +97,8 @@ export function evaluate(s: PlannerState) {
   const eff = { days: p.days, weekdays: Math.max(0, p.weekdays - p.slow) };
   return { fr, p, pl, eff, out: compute(s, s.inp, eff, false, undefined), gap: Math.max(0, pl.pTarget - pl.base) };
 }
+
+export const availKeys = core.availKeys as (fr: any) => string[];
+export const money = core.money as (v: number) => string;
+export const num = core.num as (v: number, d?: number) => string;
+export const famShare = core.famShare as (inp: PlanInputs, x: { key: string }) => number;

@@ -8,7 +8,6 @@
  *
  * `buildPlanData` is pure (rows in, inputs out) and is what scripts/growth-plan-data.test.ts covers; `inputs` pulls the rows.
  */
-import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalQuery } from "./_generated/server";
 import { loadCfg } from "./config";
