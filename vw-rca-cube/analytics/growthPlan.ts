@@ -19,6 +19,12 @@ import { num, splitFamilies } from "./powerbi";
 
 /** The planner's 15 product families, in the planner's own keys. First matching rule wins, so the longer names come first. */
 const FAMILY_RULES: Array<[RegExp, string]> = [
+  // Baseline tests first: "Gut Baseline" must not land on Gut Zoomer
+  [/gut.*baseline|baseline.*gut/i, "gutbase"],
+  [/hormone.*baseline|baseline.*hormone/i, "hzbase"],
+  [/foundation.*baseline|baseline.*foundation/i, "fzbase"],
+  [/nutrient.*baseline|baseline.*nutrient/i, "nutbase"],
+  [/cardio.*baseline|baseline.*cardio/i, "cardiobase"],
   [/food\s*bundle.*dbs|dbs.*food\s*bundle/i, "foodbundledbs"],
   [/food\s*bundle/i, "foodbundle"],
   [/food.*dbs|dbs.*food/i, "fooddbs"],

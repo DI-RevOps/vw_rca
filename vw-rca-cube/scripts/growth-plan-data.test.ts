@@ -7,7 +7,7 @@ test("familyKeyOf maps Cube family names to the planner's 15 keys", () => {
     ["Gut Zoomer", "gut"], ["Total Tox", "ttox"], ["Toxin Zoomer", "toxin"], ["Nutrient Zoomer", "nutrient"], ["Hormone Zoomer", "hz"],
     ["Foundation Zoomer", "fz"], ["Neural Zoomer", "neural"], ["Neural Zoomer (DBS)", "neuraldbs"], ["Food Zoomer", "food"],
     ["Food Zoomer DBS", "fooddbs"], ["Food Bundle", "foodbundle"], ["Food Bundle DBS", "foodbundledbs"], ["Cardio Zoomer", "cardio"],
-    ["Immune Zoomer", "immune"], ["Cellular Zoomer", "cellular"], ["Wellness Panel", null],
+    ["Immune Zoomer", "immune"], ["Gut Baseline", "gutbase"], ["Hormone Baseline", "hzbase"], ["Foundation Baseline", "fzbase"], ["Nutrient Baseline", "nutbase"], ["Cardio Baseline", "cardiobase"], ["Gut Zoomer NY", "gut"], ["Cellular Zoomer", "cellular"], ["Wellness Panel", null],
   ];
   for (const [name, key] of cases) assert.equal(familyKeyOf(name), key, name);
 });
