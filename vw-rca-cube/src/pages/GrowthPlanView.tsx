@@ -3,10 +3,15 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "@/lib/api";
 import { useRcaAction } from "@/lib/rca";
 import { editedInputs, mergePlanData, scenarioInputs, type Merged } from "@/lib/growthPlanData";
-import { PlannerModel } from "@/lib/growthPlanner";
+import { PlannerModel, evaluate } from "@/lib/growthPlanner";
 import { pw } from "./gatePw";
 import { Template } from "./growthplan/Template";
-import template from "./growthplan/template.html?raw";
+import { StateTargets, type StateInputs } from "./growthplan/StateTargets";
+import rawTemplate from "./growthplan/template.html?raw";
+
+/** The state section goes just above the planner's closing "Still to find" box; the generated markup itself stays untouched. */
+const STILL_TO_FIND = '  <div style="display:flex;justify-content:space-between;gap:24px;margin-top:28px;padding:20px 24px;border:1px dashed #C4C4C4;';
+const template = rawTemplate.replace(STILL_TO_FIND, m => `<div data-slot="stateTargets"></div>${m}`);
 
 const PLAN_NAME = "FY2027 plan";
 const MONO = '"GT Pressura Mono","Roboto Mono",monospace';
@@ -21,6 +26,8 @@ type Scenario = { inp: Record<string, any>; edits?: boolean; period?: string; qs
  */
 export function GrowthPlanView() {
   const run = useRcaAction(api.growthPlan.inputs);
+  const runStates = useRcaAction(api.growthStates.inputs);
+  const [geo, setGeo] = useState<{ data?: StateInputs; err?: string }>({});
   const saved = useQuery(api.growthPlan.list, { password: pw() });
   const saveM = useMutation(api.growthPlan.save);
   const removeM = useMutation(api.growthPlan.remove);
@@ -63,6 +70,13 @@ export function GrowthPlanView() {
       .catch(e => live && setErr(String(e?.message ?? e)));
     return () => { live = false; };
   }, [run]);
+
+  // Loaded on its own, so the planner still opens if the state figures are slow or missing.
+  useEffect(() => {
+    let live = true;
+    runStates({ password: pw() }).then(data => live && setGeo({ data }), e => live && setGeo({ err: String(e?.message ?? e) }));
+    return () => { live = false; };
+  }, [runStates]);
 
   // "FY2027 plan" opens by default, once.
   useEffect(() => {
@@ -113,9 +127,17 @@ export function GrowthPlanView() {
     ];
     const when = loaded ? saved?.find(x => x.name === loaded) : null;
     v.savedLabel = `${when ? `${loaded} · saved ${when.savedBy ?? "by the team"} ${new Date(when.savedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "Dashboard data"} · ${measured} inputs measured from the data (● in Model inputs)${edited.length ? `, ${edited.length} changed by hand` : ""}, the rest are the planner’s own${note ? ` · ${note}` : ""}`;
+    const e = evaluate(m), inp = m.state.inp, fullTarget = e.pl.baseFull * (1 + inp.growth / 100);
+    v.stateTargets = (
+      <StateTargets
+        data={geo.data} err={geo.err} baseFull={e.pl.baseFull} target={fullTarget}
+        part={fullTarget > 0 ? e.pl.pTarget / fullTarget : 1} period={e.p.label}
+        us={inp.geo_us} mix={inp.geo_mix} ny={inp.geo_ny} set={(k, x) => m.setInput(k, x)}
+      />
+    );
     return v;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [merged, saved, loaded, note, model.current?.state, apply]);
+  }, [merged, saved, loaded, note, model.current?.state, apply, geo]);
 
   if (err) return <div style={{ padding: 24 }}>The plan inputs could not be loaded: {err}</div>;
   if (!merged || !vals) return <div style={{ padding: 24 }}>Loading the plan inputs from the dashboard data…</div>;

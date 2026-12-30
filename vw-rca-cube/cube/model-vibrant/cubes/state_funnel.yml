@@ -1,0 +1,46 @@
+# Provider funnel by state and credential, 2026 (2026-12-30), for the state targets on the Growth plan page. Read once a day by
+# analytics/growthStates.ts (a few hundred rows). The plan's base year is 2026, so the dates are fixed on purpose.
+#
+# Grain: one US provider or HubSpot prospect (normalized_v2.dim_provider). Practice Admins are left out (RULE-PRACTICE-ADMIN).
+# reached = a call or meeting dated in 2026 up to today (not notes; marketing email is not recorded there). Joined on
+#   fct_engagement.provider_key, never on the HubSpot id (FJ-N04). Orders: fct_order.provider_key (JOIN-N01).
+# Signup time is UTC in the source, read as a Pacific day (RULE-TZ).
+# PRIVACY: counts by state and credential only. Do not add names, emails or NPIs.
+cubes:
+  - name: state_funnel
+    sql: >
+      WITH e AS (
+        SELECT DISTINCT f.provider_key
+        FROM `vibrant-lab-datamodels`.business_intelligence_normalized_v2.fct_engagement f
+        JOIN `vibrant-lab-datamodels`.business_intelligence_normalized_v2.dim_engagement_type t USING (engagement_type_key)
+        WHERE f.engagement_date BETWEEN DATE '2026-01-01' AND LEAST(DATE '2026-12-31', CURRENT_DATE('America/Los_Angeles'))
+          AND t.channel IN ('call', 'meeting') AND f.provider_key != -1
+      ), o AS (
+        SELECT provider_key, COUNT(*) AS n
+        FROM `vibrant-lab-datamodels`.business_intelligence_normalized_v2.fct_order
+        WHERE order_date BETWEEN DATE '2026-01-01' AND DATE '2026-12-31'
+        GROUP BY 1
+      )
+      SELECT p.provider_key, IFNULL(p.state_code, '') AS state, IFNULL(p.credential, 'Unknown') AS credential,
+        e.provider_key IS NOT NULL AS reached,
+        IFNULL(DATE(p.signup_at, 'America/Los_Angeles') BETWEEN DATE '2026-01-01' AND DATE '2026-12-31', FALSE) AS signed_up,
+        IFNULL(o.n, 0) AS orders_2026,
+        p.provider_type = 'provider' AND p.first_order_date IS NULL
+          AND IFNULL(DATE(p.signup_at, 'America/Los_Angeles') >= DATE '2025-01-01', FALSE) AS dormant
+      FROM `vibrant-lab-datamodels`.business_intelligence_normalized_v2.dim_provider p
+      LEFT JOIN e USING (provider_key)
+      LEFT JOIN o USING (provider_key)
+      WHERE p.provider_type IN ('provider', 'prospect') AND p.country_code = 'US'
+    dimensions:
+      - { name: provider_key, sql: provider_key, type: number, primary_key: true }
+      - { name: state, sql: state, type: string }
+      - { name: credential, sql: credential, type: string }
+    measures:
+      - { name: known, type: count }
+      - { name: reached, type: count, filters: [{ sql: "{CUBE}.reached" }] }
+      - { name: signed_up, type: count, filters: [{ sql: "{CUBE}.signed_up" }] }
+      - { name: signed_ordered, type: count, filters: [{ sql: "{CUBE}.signed_up AND {CUBE}.orders_2026 >= 1" }] }
+      - { name: signed_ordered3, type: count, filters: [{ sql: "{CUBE}.signed_up AND {CUBE}.orders_2026 >= 3" }] }
+      - { name: ordering, type: count, filters: [{ sql: "{CUBE}.orders_2026 >= 1" }] }
+      - { name: ordering3, type: count, filters: [{ sql: "{CUBE}.orders_2026 >= 3" }] }
+      - { name: dormant, type: count, filters: [{ sql: "{CUBE}.dormant" }] }
