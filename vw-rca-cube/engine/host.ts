@@ -36,6 +36,7 @@ export const SERVED_MODULES = [
   "repActivity",
   "growth",
   "gutLists",
+  "growthPlan",
   "clinicalTouch",
   "plan",
   "familyLaunch",

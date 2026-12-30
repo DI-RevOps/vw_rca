@@ -1,0 +1,131 @@
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useMutation, useQuery } from "convex/react";
+import { api } from "@/lib/api";
+import { useRcaAction } from "@/lib/rca";
+import { mergePlanData, type Merged } from "@/lib/growthPlanData";
+import { PlannerModel } from "@/lib/growthPlanner";
+import { pw } from "./gatePw";
+import { Template } from "./growthplan/Template";
+import template from "./growthplan/template.html?raw";
+
+const PLAN_NAME = "FY2027 plan";
+const MONO = '"GT Pressura Mono","Roboto Mono",monospace';
+const btnStyle = (primary: boolean, off: boolean) =>
+  `font-family:${MONO};font-size:9.5px;letter-spacing:0.1em;text-transform:uppercase;padding:7px 12px;border:1px solid ${primary ? "#161616" : off ? "#E4E4E4" : "#C4C4C4"};background:${primary ? "#161616" : "transparent"};color:${primary ? "#FFFFFF" : off ? "#C4C4C4" : "#161616"};cursor:${off ? "default" : "pointer"};border-radius:2px;`;
+
+type Scenario = { inp: Record<string, any>; period?: string; qsel?: string[]; baseline?: string };
+
+/**
+ * The Growth Plan 2027 planner (design file, run as-is: src/lib/growthPlannerCore.ts and growthplan/template.html are generated from it)
+ * fed with 2026 figures from the dashboard's data, with the saved scenarios kept for the whole team.
+ */
+export function GrowthPlanView() {
+  const run = useRcaAction(api.growthPlan.inputs);
+  const saved = useQuery(api.growthPlan.list, { password: pw() });
+  const saveM = useMutation(api.growthPlan.save);
+  const removeM = useMutation(api.growthPlan.remove);
+  const [, bump] = useReducer((n: number) => n + 1, 0);
+  const [merged, setMerged] = useState<Merged | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const model = useRef<PlannerModel | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const autoLoaded = useRef(false);
+
+  const apply = useCallback((m: PlannerModel, sc: Scenario) => {
+    m.applyInputs({ ...merged!.inp, ...sc.inp } as any);
+    m.syncPlan({ period: sc.period ?? m.state.period, qsel: sc.qsel?.length ? sc.qsel : m.state.qsel, baseline: (sc.baseline as any) ?? m.state.baseline });
+    m.solveTo(0.99);
+  }, [merged]);
+
+  useEffect(() => {
+    let live = true;
+    run({ password: pw() })
+      .then(d => {
+        if (!live) return;
+        const mg = mergePlanData(d);
+        const m = new PlannerModel({});
+        m.applyInputs(mg.inp);
+        m.solveTo(0.99);
+        m._panel = { current: null };
+        // inputs measured from the dashboard's data carry a dot in Model inputs
+        const fields = (m as any).fields.bind(m);
+        (m as any).fields = (defs: any[]) => fields(defs.map(d => (mg.source[d.key] === "data" ? { ...d, label: `${d.label} ●` } : d)));
+        m.onChange = bump;
+        model.current = m;
+        setMerged(mg);
+      })
+      .catch(e => live && setErr(String(e?.message ?? e)));
+    return () => { live = false; };
+  }, [run]);
+
+  // "FY2027 plan" opens by default, once.
+  useEffect(() => {
+    if (autoLoaded.current || !saved || !merged || !model.current) return;
+    autoLoaded.current = true;
+    const s = saved.find(x => x.name === PLAN_NAME);
+    if (s) { apply(model.current, s.scenario as Scenario); setLoaded(s.name); bump(); }
+  }, [saved, merged, apply]);
+
+  // The planner pins a summary bar once its dark panel scrolls out of view; the bar sits inside the dashboard, to the right of the rail.
+  useEffect(() => {
+    const m = model.current;
+    if (!m) return;
+    const onScroll = () => {
+      const el = m._panel?.current as HTMLElement | null;
+      const pinned = el ? el.getBoundingClientRect().bottom < 8 : false;
+      if (pinned !== !!m.state.pinned) m.setState({ pinned });
+      if (root.current) root.current.style.setProperty("--gp-left", `${root.current.getBoundingClientRect().left}px`);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true, capture: true });
+    window.addEventListener("resize", onScroll);
+    onScroll();
+    return () => { window.removeEventListener("scroll", onScroll, true); window.removeEventListener("resize", onScroll); };
+  }, [merged]);
+
+  const vals = useMemo(() => {
+    const m = model.current;
+    if (!m || !merged) return null;
+    const v = m.renderVals();
+    const named = (saved ?? []).map(s => s.name);
+    const act = (label: string, onClick: () => void, o: { primary?: boolean; off?: boolean } = {}) => ({ label, onClick: o.off ? () => {} : onClick, style: btnStyle(!!o.primary, !!o.off) });
+    const save = async (n: string) => {
+      const name = n.trim();
+      if (!name) return;
+      try {
+        await saveM({ password: pw(), name, scenario: { inp: m.state.inp, solved: true, period: m.state.period, qsel: m.state.qsel, baseline: m.state.baseline } });
+        setLoaded(name); setNote(`Saved “${name}”.`);
+      } catch (e: any) { setNote(String(e?.message ?? e)); }
+    };
+    const measured = Object.values(merged.source).filter(s => s === "data").length;
+    v.storeActions = [
+      act(loaded ? `Save “${loaded}”` : `Save as ${PLAN_NAME}`, () => save(loaded ?? PLAN_NAME), { primary: true }),
+      act("Save as…", () => { const n = window.prompt("Name this scenario"); if (n) void save(n); }),
+      ...named.map(n => act(n === loaded ? `● ${n}` : n, () => { const s = saved!.find(x => x.name === n)!; apply(m, s.scenario as Scenario); setLoaded(n); setNote(null); })),
+      act("Reset to data", () => { m.applyInputs(merged.inp); m.solveTo(0.99); setLoaded(null); setNote(null); }),
+      ...(loaded && named.includes(loaded) ? [act("Delete", () => { if (window.confirm(`Delete “${loaded}” for everyone?`)) { void removeM({ password: pw(), name: loaded }); setLoaded(null); setNote(`Deleted “${loaded}”.`); } })] : []),
+    ];
+    const when = loaded ? saved?.find(x => x.name === loaded) : null;
+    v.savedLabel = `${when ? `${loaded} · saved ${when.savedBy ?? "by the team"} ${new Date(when.savedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "Dashboard data"} · ${measured} inputs measured from the data (● in Model inputs), the rest are the planner’s own${note ? ` · ${note}` : ""}`;
+    return v;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [merged, saved, loaded, note, model.current?.state, apply]);
+
+  if (err) return <div style={{ padding: 24 }}>The plan inputs could not be loaded: {err}</div>;
+  if (!merged || !vals) return <div style={{ padding: 24 }}>Loading the plan inputs from the dashboard data…</div>;
+  return (
+    <div ref={root}>
+      {merged.missing.length ? (
+        <div style={{ background: "#FEF9E9", border: "1px solid #F1B669", padding: "10px 16px", fontSize: 12, color: "#4A4A4A" }}>
+          Using the planner’s own figures for: {merged.missing.join(" · ")}. The two 2027 launch cards (Gut Origins, Tox Origins) are placeholder volumes and prices until the launch plan is entered in Model inputs.
+        </div>
+      ) : (
+        <div style={{ background: "#FEF9E9", border: "1px solid #F1B669", padding: "10px 16px", fontSize: 12, color: "#4A4A4A" }}>
+          The two 2027 launch cards (Gut Origins, Tox Origins) use placeholder volumes and prices until the launch plan is entered in Model inputs.
+        </div>
+      )}
+      <Template html={template} vals={vals} />
+    </div>
+  );
+}

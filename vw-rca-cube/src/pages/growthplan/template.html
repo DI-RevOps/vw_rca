@@ -1,0 +1,439 @@
+<div style="background:#F3F3F3;padding:28px 24px 56px;font-family:'ABC Oracle',Inter,Helvetica,sans-serif;color:#161616;">
+<div style="max-width:1240px;margin:0 auto;">
+
+  <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:32px;margin-bottom:28px;">
+    <div>
+      <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:#0142E2;margin-bottom:10px;">Growth planner — {{ planYearLabel }}</div>
+      <div style="font-size:34px;font-weight:600;letter-spacing:-0.02em;line-height:1.05;">What it takes to reach {{ targetLabel }}</div>
+      <div style="font-size:17px;color:#4A4A4A;margin-top:10px;letter-spacing:-0.01em;">Growth required, and where it comes from</div>
+      <div style="font-size:14px;line-height:1.5;color:#5A5A5A;margin-top:10px;max-width:640px;">{{ headlineNote }}</div>
+    </div>
+    <div style="display:flex;flex-direction:column;align-items:flex-end;gap:14px;flex:0 0 auto;">
+      <div style="background:#FFFFFF;border:1px solid #161616;padding:14px 18px;min-width:290px;">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:24px;">
+          <span style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:#6B6B6B;">{{ planYearLabel }} growth target</span>
+          <span style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:16px;font-weight:700;color:#0142E2;">{{ growthLabel }}</span>
+        </div>
+        <input type="range" min="0" max="50" step="0.5" value="{{ growth }}" sc-camel-on-change="{{ onGrowth }}" style="width:100%;margin-top:12px;display:block;">
+        <div style="display:flex;justify-content:space-between;font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9px;color:#9A9A9A;margin-top:6px;">
+          <span>0%</span><span>increase needed {{ planLabel }}</span><span>50%</span>
+        </div>
+      </div>
+      <div style="display:flex;gap:0;border:1px solid #161616;">
+        <sc-for list="{{ periods }}" as="p" hint-placeholder-count="3">
+          <button sc-camel-on-click="{{ p.onClick }}" style="{{ p.style }}">{{ p.label }}</button>
+        </sc-for>
+        <sc-for list="{{ views }}" as="v" hint-placeholder-count="2">
+          <button sc-camel-on-click="{{ v.onClick }}" style="{{ v.style }}">{{ v.label }}</button>
+        </sc-for>
+      </div>
+    </div>
+  </div>
+
+  <div style="background:#FFFFFF;border:1px solid #E4E4E4;margin-bottom:28px;">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:20px;padding:14px 18px;flex-wrap:wrap;">
+      <div style="flex:1 1 240px;min-width:200px;">
+        <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:#0142E2;">Model inputs</div>
+        <div style="font-size:12px;color:#6B6B6B;margin-top:5px;">{{ inputsSummary }}</div>
+        <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9px;letter-spacing:0.06em;text-transform:uppercase;color:#9A9A9A;margin-top:6px;">{{ savedLabel }}</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;flex-wrap:wrap;justify-content:flex-end;">
+        <sc-for list="{{ storeActions }}" as="a" hint-placeholder-count="5">
+          <button sc-camel-on-click="{{ a.onClick }}" style="{{ a.style }}">{{ a.label }}</button>
+        </sc-for>
+        <button sc-camel-on-click="{{ onToggleInputs }}" style="{{ inputsToggleStyle }}">{{ inputsToggleLabel }}</button>
+      </div>
+    </div>
+    <sc-if value="{{ inputsOpen }}" hint-placeholder-val="{{ false }}">
+      <div style="position:fixed;top:0;right:0;bottom:0;width:400px;max-width:92vw;background:#FFFFFF;border-left:1px solid #161616;box-shadow:-12px 0 32px rgba(138,138,138,0.16);overflow-y:auto;z-index:60;">
+      <div style="padding:18px;border-bottom:1px solid #161616;position:sticky;top:0;background:#FFFFFF;z-index:2;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+          <div>
+            <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:#0142E2;">Model inputs</div>
+            <div style="font-size:11.5px;color:#6B6B6B;margin-top:5px;">{{ savedLabel }}</div>
+          </div>
+          <button sc-camel-on-click="{{ onToggleInputs }}" style="{{ inputsToggleStyle }}">Close</button>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
+          <sc-for list="{{ storeActions }}" as="a" hint-placeholder-count="3">
+            <button sc-camel-on-click="{{ a.onClick }}" style="{{ a.style }}">{{ a.label }}</button>
+          </sc-for>
+        </div>
+      </div>
+      <div style="padding:14px 18px;display:flex;flex-direction:column;align-items:flex-start;gap:10px;background:#FAFAFA;border-bottom:1px solid #E4E4E4;">
+        <button sc-camel-on-click="{{ onToggleAnnualise }}" style="{{ annualiseStyle }}">{{ annualiseLabel }}</button>
+        <span style="font-size:11.5px;color:#6B6B6B;line-height:1.45;">{{ annualiseNote }}</span>
+      </div>
+      <div style="padding:18px;display:grid;grid-template-columns:1fr;gap:22px;">
+        <sc-for list="{{ inputGroups }}" as="grp" hint-placeholder-count="4">
+          <div>
+            <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9.5px;letter-spacing:0.1em;text-transform:uppercase;color:#8A8A8A;padding-bottom:8px;border-bottom:1px solid #EDEDED;">{{ grp.title }}</div>
+            <sc-for list="{{ grp.fields }}" as="fl" hint-placeholder-count="5">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;">
+                <span style="font-size:11.5px;color:#6B6B6B;">{{ fl.label }}</span>
+                <span style="display:flex;align-items:center;gap:3px;border:1px solid #D6D6D6;background:#FFFFFF;padding:3px 6px;flex:0 0 auto;">
+                  <span style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:10px;color:#8A8A8A;">{{ fl.prefix }}</span>
+                  <input type="{{ fl.type }}" step="{{ fl.step }}" value="{{ fl.value }}" sc-camel-on-change="{{ fl.onChange }}" style="{{ fl.inputStyle }}">
+                  <span style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:10px;color:#8A8A8A;">{{ fl.suffix }}</span>
+                </span>
+              </div>
+            </sc-for>
+          </div>
+        </sc-for>
+      </div>
+      </div>
+    </sc-if>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:28px;">
+    <sc-for list="{{ context }}" as="c" hint-placeholder-count="5">
+      <div style="background:#FFFFFF;border:1px solid #E4E4E4;padding:18px;">
+        <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:#8A8A8A;">{{ c.label }}</div>
+        <div style="font-size:22px;font-weight:600;letter-spacing:-0.01em;margin-top:8px;">{{ c.value }}</div>
+        <div style="font-size:11.5px;color:#6B6B6B;margin-top:6px;line-height:1.4;">{{ c.sub }}</div>
+        <div style="font-size:11.5px;color:#6B6B6B;line-height:1.4;">{{ c.sub2 }}</div>
+        <div style="font-size:11.5px;color:#6B6B6B;line-height:1.4;">{{ c.sub3 }}</div>
+      </div>
+    </sc-for>
+  </div>
+
+  <div style="{{ stickyStyle }}">
+    <div style="{{ stickyInner }}">
+    <div style="{{ stickyGap }}">
+      <div>
+        <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9px;letter-spacing:0.12em;text-transform:uppercase;color:#9A9A9A;">Growth required</div>
+        <div style="{{ stickyFigStyle }}">{{ gapLabel }}</div>
+      </div>
+      <div>
+        <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9px;letter-spacing:0.12em;text-transform:uppercase;color:#9A9A9A;">Covered</div>
+        <div style="{{ stickyFigAccent }}">{{ coveredLabel }}</div>
+        <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:11px;font-weight:700;letter-spacing:0.02em;color:#0142E2;margin-top:3px;">{{ coveredOrders.big }} orders</div>
+        <sc-if value="{{ pinned }}" hint-placeholder-val="{{ false }}">
+          <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9px;letter-spacing:0.08em;text-transform:uppercase;color:#8A8A8A;margin-top:4px;">{{ coveredPctLabel }}</div>
+        </sc-if>
+      </div>
+      <div>
+        <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9px;letter-spacing:0.12em;text-transform:uppercase;color:#9A9A9A;">With engines</div>
+        <div style="{{ stickyProjStyle }}">{{ projectedLabel }}</div>
+        <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:11px;font-weight:700;letter-spacing:0.02em;color:#0142E2;margin-top:3px;">{{ projectedOrders.big }} orders</div>
+        <sc-if value="{{ pinned }}" hint-placeholder-val="{{ false }}">
+          <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9px;letter-spacing:0.08em;text-transform:uppercase;color:#8A8A8A;margin-top:4px;">{{ projectedPctLabel }}</div>
+        </sc-if>
+      </div>
+      <div>
+        <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9px;letter-spacing:0.12em;text-transform:uppercase;color:#9A9A9A;">Still to find</div>
+        <div style="{{ stickyFigStyle }}">{{ residualLabel }}</div>
+        <sc-if value="{{ pinned }}" hint-placeholder-val="{{ false }}">
+          <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9px;letter-spacing:0.08em;text-transform:uppercase;color:#8A8A8A;margin-top:4px;">{{ residualPctLabel }} of the gap</div>
+        </sc-if>
+      </div>
+      <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9px;letter-spacing:0.1em;text-transform:uppercase;color:#6F6F6F;max-width:190px;line-height:1.5;">{{ periodLabel }}</div>
+    </div>
+    <div style="display:flex;gap:0;border:1px solid #3A3A3A;flex:0 0 auto;">
+      <sc-for list="{{ periods }}" as="p" hint-placeholder-count="3">
+        <button sc-camel-on-click="{{ p.onClick }}" style="{{ p.stickyStyle }}">{{ p.label }}</button>
+      </sc-for>
+      <sc-for list="{{ views }}" as="v" hint-placeholder-count="2">
+        <button sc-camel-on-click="{{ v.onClick }}" style="{{ v.stickyStyle }}">{{ v.label }}</button>
+      </sc-for>
+    </div>
+    </div>
+  </div>
+
+  <div ref="{{ panelRef }}" style="background:#161616;color:#FFFFFF;padding:28px 32px;">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:40px;flex-wrap:wrap;">
+      <div>
+        <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:#9A9A9A;">Growth dollars required — {{ periodLabel }}</div>
+        <div style="font-size:40px;font-weight:600;letter-spacing:-0.02em;margin-top:8px;">{{ gapLabel }}</div>
+        <div style="font-size:13px;color:#9A9A9A;margin-top:6px;max-width:520px;line-height:1.45;">{{ gapSubLabel }}</div>
+        <div style="font-size:12px;color:#6F6F6F;margin-top:6px;max-width:520px;line-height:1.45;">{{ altBaselineLabel }}</div>
+      </div>
+      <div style="display:flex;gap:48px;">
+        <div>
+          <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:#9A9A9A;">Covered by engines</div>
+          <div style="font-size:32px;font-weight:600;letter-spacing:-0.02em;margin-top:8px;color:#0142E2;">{{ coveredLabel }}</div>
+          <div style="font-size:13px;color:#9A9A9A;margin-top:6px;">{{ coveredPctLabel }}</div>
+          <div style="font-size:32px;font-weight:600;letter-spacing:-0.02em;margin-top:10px;color:#0142E2;">{{ coveredOrders.big }}</div>
+          <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9.5px;letter-spacing:0.04em;color:#6F6F6F;margin-top:5px;line-height:1.5;">{{ coveredOrders.sub }}</div>
+        </div>
+        <div>
+          <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:#9A9A9A;">Still unallocated</div>
+          <div style="font-size:32px;font-weight:600;letter-spacing:-0.02em;margin-top:8px;">{{ residualLabel }}</div>
+          <div style="font-size:13px;color:#9A9A9A;margin-top:6px;">Frequency, order value, other actions</div>
+        </div>
+        <div>
+          <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:#9A9A9A;">Period revenue with these engines</div>
+          <div style="{{ projectedStyle }}">{{ projectedLabel }}</div>
+          <div style="font-size:13px;color:#9A9A9A;margin-top:6px;">{{ projectedPctLabel }}</div>
+          <div style="font-size:32px;font-weight:600;letter-spacing:-0.02em;margin-top:10px;color:#0142E2;">{{ projectedOrders.big }}</div>
+          <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9.5px;letter-spacing:0.04em;color:#6F6F6F;margin-top:5px;line-height:1.5;">{{ projectedOrders.sub }}</div>
+        </div>
+      </div>
+    </div>
+    <div style="margin-top:24px;display:flex;flex-direction:column;gap:10px;">
+      <sc-for list="{{ segments }}" as="seg" hint-placeholder-count="3">
+        <div style="display:flex;align-items:center;gap:14px;">
+          <span style="{{ seg.dotStyle }}"></span>
+          <span style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:10px;letter-spacing:0.08em;text-transform:uppercase;color:#9A9A9A;width:140px;flex:0 0 auto;">{{ seg.name }}</span>
+          <span style="flex:1 1 auto;height:8px;background:#2E2E2E;overflow:hidden;display:flex;">
+            <span style="{{ seg.style }}"></span>
+          </span>
+          <span style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:10px;letter-spacing:0.08em;color:#FFFFFF;width:170px;text-align:right;flex:0 0 auto;">{{ seg.legend }}</span>
+        </div>
+      </sc-for>
+    </div>
+    <div style="margin-top:20px;padding-top:18px;border-top:1px solid #2E2E2E;display:flex;align-items:flex-start;gap:20px;flex-wrap:wrap;">
+      <button sc-camel-on-click="{{ onSolve }}" style="{{ solveStyle }}">{{ solveLabel }}</button>
+      <div style="font-size:12px;color:#9A9A9A;line-height:1.55;flex:1 1 320px;min-width:0;max-width:700px;">{{ solveNote }}</div>
+    </div>
+    <div style="font-size:12px;color:#6F6F6F;margin-top:14px;line-height:1.5;max-width:820px;">{{ overlapNote }}</div>
+  </div>
+
+  <div style="display:flex;justify-content:center;"><div style="width:2px;height:36px;background:#0142E2;"></div></div>
+  <div style="height:2px;background:#0142E2;margin:0 16.6%;"></div>
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);">
+    <sc-for list="{{ levers }}" as="lever" hint-placeholder-count="3">
+      <div style="display:flex;flex-direction:column;align-items:center;">
+        <div style="width:2px;height:28px;background:#0142E2;"></div>
+        <div style="width:9px;height:9px;background:#0142E2;border-radius:50%;margin-bottom:-4px;"></div>
+      </div>
+    </sc-for>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px;align-items:stretch;">
+    <sc-for list="{{ levers }}" as="lever" hint-placeholder-count="3">
+      <div style="{{ lever.cardStyle }}">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:#8A8A8A;">{{ lever.eyebrow }}</div>
+          <button sc-camel-on-click="{{ lever.onToggle }}" style="{{ lever.toggleStyle }}">{{ lever.toggleLabel }}</button>
+        </div>
+        <div style="font-size:17px;font-weight:600;letter-spacing:-0.01em;line-height:1.2;margin-top:12px;min-height:41px;">{{ lever.name }}</div>
+        <div style="font-size:12px;color:#6B6B6B;line-height:1.45;margin-top:6px;min-height:52px;">{{ lever.note }}</div>
+
+        <div style="margin-top:16px;padding-top:16px;border-top:1px solid #E4E4E4;">
+          <div style="font-size:30px;font-weight:600;letter-spacing:-0.02em;color:{{ lever.valueColor }};">{{ lever.contribution }}</div>
+          <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:10px;letter-spacing:0.08em;text-transform:uppercase;color:#8A8A8A;margin-top:6px;">{{ lever.shareLabel }} of required growth</div>
+        </div>
+
+        <div style="margin-top:16px;padding:14px;background:#F3F3F3;border:1px solid #E4E4E4;">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;">
+            <span style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:10px;letter-spacing:0.08em;text-transform:uppercase;color:#6B6B6B;">{{ lever.upliftHeading }}</span>
+            <span style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:13px;font-weight:700;color:#0142E2;">{{ lever.upliftLabel }}</span>
+          </div>
+          <sc-if value="{{ lever.single }}" hint-placeholder-val="{{ true }}">
+            <input type="range" min="{{ lever.min }}" max="{{ lever.sliderMax }}" step="0.01" value="{{ lever.uplift }}" sc-camel-on-change="{{ lever.onSlide }}" style="width:100%;margin-top:12px;display:block;">
+          </sc-if>
+          <sc-if value="{{ lever.multi }}" hint-placeholder-val="{{ false }}">
+            <div style="margin-top:10px;">
+              <sc-for list="{{ lever.stages }}" as="st" hint-placeholder-count="3">
+                <div style="margin-bottom:8px;">
+                  <div style="display:flex;justify-content:space-between;font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9.5px;letter-spacing:0.06em;color:#6B6B6B;">
+                    <span>{{ st.label }}</span><span style="color:#161616;font-weight:700;">{{ st.valueLabel }}</span>
+                  </div>
+                  <input type="range" min="0" max="{{ st.max }}" step="0.01" value="{{ st.value }}" sc-camel-on-change="{{ st.onSlide }}" style="width:100%;margin-top:5px;display:block;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;">
+                    <span style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9.5px;letter-spacing:0.06em;color:#8A8A8A;">Median order value</span>
+                    <span style="display:flex;align-items:center;gap:3px;border:1px solid #D6D6D6;background:#FFFFFF;padding:3px 6px;">
+                      <span style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:10px;color:#8A8A8A;">$</span>
+                      <input type="number" min="0" step="0.01" value="{{ st.med }}" sc-camel-on-change="{{ st.onMed }}" style="width:58px;border:none;outline:none;background:transparent;font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:11px;font-weight:700;color:#0142E2;text-align:right;">
+                    </span>
+                  </div>
+                </div>
+              </sc-for>
+            </div>
+          </sc-if>
+          <sc-if value="{{ lever.hasScale }}" hint-placeholder-val="{{ true }}">
+            <div style="display:flex;justify-content:space-between;align-items:center;font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9px;color:#9A9A9A;margin-top:4px;">
+              <span>{{ lever.minLabel }}</span>
+              <button sc-camel-on-click="{{ lever.onReset }}" style="{{ lever.resetStyle }}">{{ lever.resetLabel }}</button>
+              <span>{{ sliderMaxLabel }}</span>
+            </div>
+          </sc-if>
+          <sc-if value="{{ lever.derived }}" hint-placeholder-val="{{ false }}">
+            <div style="margin-top:10px;font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9px;letter-spacing:0.06em;line-height:1.6;color:#8A8A8A;">{{ lever.derivedNote }}</div>
+          </sc-if>
+        </div>
+
+        <div style="margin-top:14px;">
+          <sc-for list="{{ lever.rows }}" as="row" hint-placeholder-count="3">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:7px 0;border-bottom:1px solid #EDEDED;font-size:12px;">
+              <span style="color:#6B6B6B;">{{ row.label }}<span style="display:block;font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:10px;letter-spacing:0.04em;color:#9A9A9A;">{{ row.sub }}</span></span>
+              <span style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-weight:700;color:#161616;text-align:right;">{{ row.value }}</span>
+            </div>
+          </sc-for>
+        </div>
+        <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9.5px;letter-spacing:0.06em;text-transform:uppercase;color:#9A9A9A;margin-top:10px;">{{ lever.footnote }}</div>
+      </div>
+    </sc-for>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0 16px;">
+    <div style="display:flex;justify-content:center;"><div style="width:2px;height:16px;background:#7F9DF1;"></div></div>
+    <div style="display:flex;justify-content:center;"><div style="width:2px;height:16px;background:#7F9DF1;"></div></div>
+    <div></div>
+  </div>
+  <div style="background:#FFFFFF;border:1px solid #161616;padding:14px 20px;display:grid;grid-template-columns:auto repeat(4,minmax(0,1fr));gap:0 22px;align-items:start;">
+    <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9.5px;letter-spacing:0.1em;text-transform:uppercase;color:#161616;line-height:1.5;max-width:150px;">Bundle growth<br>by size<span style="display:block;text-transform:none;letter-spacing:0.04em;font-size:9px;color:#9A9A9A;margin-top:6px;line-height:1.5;">{{ reconLabel }}</span></div>
+    <sc-for list="{{ sizeBand }}" as="sz" hint-placeholder-count="4">
+      <div>
+        <div>
+          <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9.5px;letter-spacing:0.06em;text-transform:uppercase;color:#6B6B6B;line-height:1.35;">{{ sz.label }} · {{ sz.price }}</div>
+          <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:11px;font-weight:700;color:#0142E2;margin-top:3px;">{{ sz.bundles }} · {{ sz.rev }}</div>
+          <sc-if value="{{ sz.hasSub }}" hint-placeholder-val="{{ false }}">
+            <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9px;letter-spacing:0.04em;color:#9A9A9A;margin-top:2px;">{{ sz.bundlesSub }}</div>
+          </sc-if>
+        </div>
+        <div style="background:#F0F0F0;{{ sz.barStyle }}"></div>
+        <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9px;letter-spacing:0.04em;color:#9A9A9A;margin-top:5px;">{{ sz.pct }}</div>
+      </div>
+    </sc-for>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0 16px;">
+    <div style="display:flex;justify-content:center;"><div style="width:2px;height:18px;background:#7F9DF1;"></div></div>
+    <div style="display:flex;justify-content:center;"><div style="width:2px;height:18px;background:#7F9DF1;"></div></div>
+    <div></div>
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0 16px;">
+    <div style="grid-column:1 / 3;display:flex;">
+      <div style="flex:0 0 auto;width:calc((100% - 16px) / 4);"></div>
+      <div style="flex:1 1 auto;height:2px;background:#7F9DF1;"></div>
+      <div style="flex:0 0 auto;width:calc((100% - 16px) / 4);"></div>
+    </div>
+    <div></div>
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0 16px;align-items:stretch;">
+    <div></div>
+    <div style="display:flex;flex-direction:column;align-items:center;">
+      <div style="{{ dirStemMid }}"></div>
+      <div style="{{ dirBtnStyle }}">
+        <span style="font-size:13px;line-height:1;">{{ dirArrow }}</span>
+        <span>{{ dirLabel }}</span>
+      </div>
+      <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9px;letter-spacing:0.06em;color:#9A9A9A;margin-top:6px;text-align:center;max-width:280px;line-height:1.5;">{{ dirNote }}</div>
+      <div style="width:2px;height:16px;background:#7F9DF1;margin-top:8px;"></div>
+    </div>
+    <div></div>
+  </div>
+  <div style="height:2px;background:#7F9DF1;margin:0 10%;"></div>
+  <div style="display:grid;grid-template-columns:repeat(5,1fr);">
+    <sc-for list="{{ famStems }}" as="stem" hint-placeholder-count="5">
+      <div style="display:flex;flex-direction:column;align-items:center;">
+        <div style="width:2px;height:22px;background:#7F9DF1;"></div>
+        <div style="width:7px;height:7px;background:#7F9DF1;border-radius:50%;margin-bottom:-3px;"></div>
+      </div>
+    </sc-for>
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:12px;align-items:start;">
+    <sc-for list="{{ families }}" as="fam" hint-placeholder-count="15">
+      <div style="display:contents;">
+      <sc-if value="{{ fam.groupStart }}" hint-placeholder-val="{{ false }}"><div style="grid-column:1 / -1;font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:#161616;padding:10px 0 2px;border-bottom:1px solid #161616;margin-top:8px;">{{ fam.groupTitle }}</div></sc-if>
+      <div style="{{ fam.cardStyle }}">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+          <div style="font-size:13px;font-weight:600;letter-spacing:-0.01em;line-height:1.25;">{{ fam.name }}</div>
+          <button sc-camel-on-click="{{ fam.onToggle }}" style="{{ fam.toggleStyle }}">{{ fam.toggleLabel }}</button>
+        </div>
+        <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9.5px;letter-spacing:0.06em;color:#9A9A9A;margin-top:4px;">{{ fam.valueLabel }} / order</div>
+        <div style="font-size:20px;font-weight:600;letter-spacing:-0.02em;margin-top:12px;">{{ fam.contribution }}</div>
+        <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9.5px;letter-spacing:0.06em;text-transform:uppercase;color:#8A8A8A;margin-top:4px;">{{ fam.shareLabel }}</div>
+        <sc-if value="{{ fam.hasStandalone }}" hint-placeholder-val="{{ true }}">
+          <div style="display:flex;justify-content:space-between;font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9.5px;letter-spacing:0.06em;color:#6B6B6B;margin-top:12px;gap:10px;">
+            <span>{{ fam.sLabel }}</span><span style="color:#0142E2;font-weight:700;flex:0 0 auto;white-space:nowrap;">{{ fam.sUpLabel }}</span>
+          </div>
+          <input type="range" min="0" max="{{ fam.max }}" step="0.01" value="{{ fam.sUp }}" sc-camel-on-change="{{ fam.onSlideS }}" style="width:100%;margin-top:6px;display:block;">
+        </sc-if>
+        <sc-if value="{{ fam.hasBundled }}" hint-placeholder-val="{{ true }}">
+          <div style="display:flex;justify-content:space-between;font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9.5px;letter-spacing:0.06em;color:#6B6B6B;margin-top:10px;gap:10px;">
+            <span>Bundled increase</span><span style="color:#0142E2;font-weight:700;flex:0 0 auto;white-space:nowrap;">{{ fam.bUpLabel }}</span>
+          </div>
+          <input type="range" min="0" max="{{ fam.max }}" step="0.01" value="{{ fam.bUp }}" sc-camel-on-change="{{ fam.onSlideB }}" style="width:100%;margin-top:6px;display:block;">
+        </sc-if>
+        <div style="margin-top:10px;">
+          <div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid #EDEDED;font-size:11px;">
+            <span style="color:#6B6B6B;">{{ fam.paceHeading }}</span>
+            <span style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-weight:700;">{{ fam.baseLabel }}</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid #EDEDED;font-size:11px;">
+            <span style="color:#6B6B6B;">{{ fam.targetHeading }}</span>
+            <span style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-weight:700;">{{ fam.targetLabel }}</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid #EDEDED;font-size:11px;">
+            <span style="color:#6B6B6B;">{{ fam.extraHeading }}</span>
+            <span style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-weight:700;color:#0142E2;">{{ fam.extraLabel }}</span>
+          </div>
+          <sc-if value="{{ fam.hasShareNow }}" hint-placeholder-val="{{ true }}">
+            <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9px;letter-spacing:0.04em;color:#9A9A9A;margin-top:6px;line-height:1.45;">{{ fam.shareNowLabel }}</div>
+          </sc-if>
+          <sc-if value="{{ fam.hasTiers }}" hint-placeholder-val="{{ true }}">
+            <div style="margin-top:9px;padding-top:8px;border-top:1px solid #EDEDED;">
+              <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:8.5px;letter-spacing:0.1em;text-transform:uppercase;color:#9A9A9A;">Bundled orders by size</div>
+              <sc-for list="{{ fam.tierRows }}" as="t" hint-placeholder-count="3">
+                <div style="margin-top:7px;">
+                  <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9px;letter-spacing:0.04em;color:#6B6B6B;line-height:1.3;">{{ t.label }} · {{ t.pct }}</div>
+                  <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:10px;font-weight:700;color:#0142E2;margin-top:2px;">{{ t.bundles }} · {{ t.rev }}</div>
+                  <sc-if value="{{ t.hasSub }}" hint-placeholder-val="{{ false }}">
+                    <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:8.5px;letter-spacing:0.03em;color:#9A9A9A;margin-top:1px;">{{ t.bundlesSub }}</div>
+                  </sc-if>
+                </div>
+              </sc-for>
+            </div>
+          </sc-if>
+          <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9px;letter-spacing:0.04em;color:#0142E2;margin-top:5px;">{{ fam.splitLabel }}</div>
+          <sc-if value="{{ fam.standaloneOnly }}" hint-placeholder-val="{{ false }}">
+            <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:9px;letter-spacing:0.04em;color:#9A9A9A;margin-top:3px;">{{ fam.standaloneNote }}</div>
+          </sc-if>
+        </div>
+      </div>
+      </div>
+    </sc-for>
+  </div>
+  <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:#8A8A8A;line-height:1.6;margin-top:12px;">{{ familiesNote }}</div>
+
+  <div style="display:flex;justify-content:space-between;gap:24px;margin-top:28px;padding:20px 24px;border:1px dashed #C4C4C4;background:#FFFFFF;">
+    <div style="max-width:640px;">
+      <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:#8A8A8A;">Still to find</div>
+      <div style="font-size:13px;line-height:1.55;color:#4A4A4A;margin-top:8px;">{{ residualNote }}</div>
+    </div>
+    <div style="text-align:right;flex:0 0 auto;">
+      <div style="font-size:30px;font-weight:600;letter-spacing:-0.02em;">{{ residualLabel }}</div>
+      <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:10px;letter-spacing:0.08em;text-transform:uppercase;color:#8A8A8A;margin-top:6px;">{{ residualPctLabel }} of {{ gapLabel }}</div>
+    </div>
+  </div>
+
+  <div style="border:1px solid #161616;background:#FFFFFF;margin-top:28px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px 20px;border-bottom:1px solid #E4E4E4;">
+      <div>
+        <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:#161616;">The plan in five questions</div>
+        <div style="font-size:12px;color:#6B6B6B;margin-top:5px;">Live against the loaded plan — every figure moves with the inputs</div>
+      </div>
+      <button sc-camel-on-click="{{ onToggleQna }}" style="{{ qnaToggleStyle }}">{{ qnaToggleLabel }}</button>
+    </div>
+    <sc-if value="{{ qnaOpen }}" hint-placeholder-val="{{ true }}">
+      <div>
+        <sc-for list="{{ qna }}" as="blk" hint-placeholder-count="2">
+          <div style="{{ blk.cardStyle }}">
+            <div style="{{ blk.headStyle }}">{{ blk.year }}</div>
+            <div style="font-size:12px;color:#6B6B6B;margin-top:5px;line-height:1.45;">{{ blk.subhead }}</div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:18px 32px;margin-top:18px;">
+              <sc-for list="{{ blk.qa }}" as="item" hint-placeholder-count="4">
+                <div style="display:flex;gap:16px;align-items:flex-start;">
+                  <div style="flex:1 1 auto;min-width:0;">
+                    <div style="font-size:13px;font-weight:600;letter-spacing:-0.005em;line-height:1.35;">{{ item.q }}</div>
+                    <div style="font-size:12.5px;color:#5A5A5A;line-height:1.5;margin-top:5px;text-wrap:pretty;">{{ item.a }}</div>
+                  </div>
+                  <div style="flex:0 0 auto;width:112px;text-align:right;">
+                    <div style="font-size:19px;font-weight:600;letter-spacing:-0.02em;color:#0142E2;">{{ item.fig }}</div>
+                    <div style="font-family:'GT Pressura Mono','Roboto Mono',monospace;font-size:8.5px;letter-spacing:0.06em;text-transform:uppercase;color:#9A9A9A;margin-top:4px;line-height:1.4;">{{ item.figLabel }}</div>
+                  </div>
+                </div>
+              </sc-for>
+            </div>
+          </div>
+        </sc-for>
+      </div>
+    </sc-if>
+  </div>
+
+
+</div>
+</div>

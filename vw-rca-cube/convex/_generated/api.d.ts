@@ -14,6 +14,7 @@ import type * as appState from "../appState.js";
 import type * as auth from "../auth.js";
 import type * as banners from "../banners.js";
 import type * as growth from "../growth.js";
+import type * as growthPlan from "../growthPlan.js";
 import type * as previewSeed from "../previewSeed.js";
 import type * as config from "../config.js";
 import type * as constants from "../constants.js";
@@ -49,6 +50,7 @@ declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   banners: typeof banners;
   growth: typeof growth;
+  growthPlan: typeof growthPlan;
   previewSeed: typeof previewSeed;
   config: typeof config;
   constants: typeof constants;
