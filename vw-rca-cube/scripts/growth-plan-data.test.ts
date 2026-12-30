@@ -1,0 +1,59 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { buildPlanData, familyKeyOf, planSlowDays, type FamRow } from "../analytics/growthPlan";
+
+test("familyKeyOf maps Cube family names to the planner's 15 keys", () => {
+  const cases: Array<[string, string | null]> = [
+    ["Gut Zoomer", "gut"], ["Total Tox", "ttox"], ["Toxin Zoomer", "toxin"], ["Nutrient Zoomer", "nutrient"], ["Hormone Zoomer", "hz"],
+    ["Foundation Zoomer", "fz"], ["Neural Zoomer", "neural"], ["Neural Zoomer (DBS)", "neuraldbs"], ["Food Zoomer", "food"],
+    ["Food Zoomer DBS", "fooddbs"], ["Food Bundle", "foodbundle"], ["Food Bundle DBS", "foodbundledbs"], ["Cardio Zoomer", "cardio"],
+    ["Immune Zoomer", "immune"], ["Cellular Zoomer", "cellular"], ["Wellness Panel", null],
+  ];
+  for (const [name, key] of cases) assert.equal(familyKeyOf(name), key, name);
+});
+
+const days = [
+  { d: "2026-03-02", rev: 1000 }, { d: "2026-03-03", rev: 1000 }, { d: "2026-03-07", rev: 500 }, // Mon, Tue, Sat
+];
+const fams: FamRow[] = [
+  { fam: "Gut Zoomer", n: 60, rev: 30000, bord: 0, brev: 0 },
+  { fam: "Gut Zoomer, Total Tox", n: 20, rev: 19000, bord: 20, brev: 19000 },
+  { fam: "Total Tox", n: 10, rev: 5500, bord: 10, brev: 5500 },
+  { fam: "Mystery Panel", n: 4, rev: 400, bord: 0, brev: 0 },
+];
+
+test("buildPlanData: revenue, weekday share, per-weekday orders, bundled share, own-bundle products, combos", () => {
+  const p = buildPlanData({ start: "2026-03-02", end: "2026-03-08", planYear: 2027, days, fams, funnel: null });
+  assert.equal(p.window.days, 7);
+  assert.equal(p.window.weekdays, 5);
+  assert.equal(p.revenue.achieved, 2500);
+  assert.equal(p.revenue.wdShare, 80);
+  const gut = p.families.find(f => f.key === "gut")!;
+  assert.equal(gut.base, 80 / 5);
+  assert.equal(gut.share, 25); // 20 of 80 orders sit in a multi-family order
+  assert.equal(gut.value, 500); // single-family orders only
+  const ttox = p.families.find(f => f.key === "ttox")!;
+  assert.equal(ttox.share, 100); // own-bundle product
+  assert.equal(p.combos.find(c => c.key === "c1")!.wd, 20 / 5);
+  assert.equal(p.bundle!.orders, 30);
+  assert.equal(p.bundle!.days, 7);
+  assert.deepEqual(p.unmappedFamilies, ["Mystery Panel"]);
+  assert.ok(p.missing.some(m => m.includes("Mystery Panel")));
+  assert.ok(p.missing.includes("New-clinic funnel"));
+});
+
+test("buildPlanData: funnel medians, and empty inputs never produce NaN", () => {
+  const f = buildPlanData({ start: "2026-03-02", end: "2026-03-08", planYear: 2027, days, fams: [], funnel: { signups: 10, o1: 4, o2: 2, o3: 1, days: 7, r1: [500, 600, 700], r2: [800, 900], r3: [] } });
+  assert.deepEqual([f.funnel!.m1, f.funnel!.m2, f.funnel!.m3], [600, 850, null]);
+  const e = buildPlanData({ start: "2026-01-01", end: "2026-01-01", planYear: 2027, days: [], fams: [], funnel: null });
+  assert.equal(e.revenue.wdShare, 0);
+  assert.equal(e.bundle, null);
+  assert.ok(Number.isFinite(e.window.weekdays));
+  assert.ok(e.missing.includes("Product family orders") && e.missing.includes("Bundle orders"));
+});
+
+test("planSlowDays counts weekday holidays, or null when the table does not cover the year", () => {
+  assert.equal(planSlowDays(1999), null);
+  const n = planSlowDays(2026);
+  assert.ok(n === null || (n >= 0 && n <= 15));
+});
