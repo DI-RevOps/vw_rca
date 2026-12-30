@@ -12,6 +12,7 @@
  * Extensions to the design (agreed 2026-12-30), applied as exact-text patches that fail loudly if the design file moved:
  *   - five baseline-test families (Gut, Hormone, Foundation, Nutrient, Cardio) and two products launching in January 2027
  *     (Gut Origins, Tox Origins), as extra cards in their own groups;
+ *   - Non Zoomer and Tick Borne cards (standalone only, 0 until the data fills them), left out of the bundle-mix questions;
  *   - a launch product is delivered at 100% by default and Solve counts it first, so its revenue reduces what Solve finds elsewhere;
  *   - the five questions sit at the bottom of the page.
  */
@@ -36,18 +37,22 @@ const BASELINES = [
   ["nutbase", "Nutrient Baseline", 4.75, 538, 70.7], ["cardiobase", "Cardio Baseline", 0.2, 370, 68.6],
 ];
 const LAUNCHES = [["gutorig", "Gut Origins · 2027 launch", 5, 650], ["toxorig", "Tox Origins · 2027 launch", 3, 650]];
-const products = [...BASELINES.map(([key, name, base, value]) => ({ key, name, base, value })), ...LAUNCHES.map(([key, name, base, value]) => ({ key, name, base, value }))];
+const OTHERS = [["nonzoomer", "Non Zoomer (blood panels)"], ["tickborne", "Tick Borne"]];
+const products = [...BASELINES.map(([key, name, base, value]) => ({ key, name, base, value })), ...OTHERS.map(([key, name]) => ({ key, name, base: 0, value: 0 })), ...LAUNCHES.map(([key, name, base, value]) => ({ key, name, base, value }))];
 const defaults = {};
 for (const [k, , b, v, s] of BASELINES) { defaults["fb_" + k] = b; defaults["fv_" + k] = v; defaults["fs_" + k] = s; }
+for (const [k] of OTHERS) { defaults["fb_" + k] = 0; defaults["fv_" + k] = 0; defaults["fs_" + k] = 0; }
 for (const [k, , b, v] of LAUNCHES) { defaults["fb_" + k] = b; defaults["fv_" + k] = v; defaults["fs_" + k] = 0; }
 const hook = "DEFAULTS.priceOther = 1000; DEFAULTS.zoomersOther = 2.4;";
 script = patch(script, hook, `${hook}
 // ── extensions (scripts/build-planner-core.mjs) ──
 const LAUNCH = (k) => /orig$/.test(k);
-const GROUP_OF = (k) => /base$/.test(k) ? 'Baseline tests' : (LAUNCH(k) ? 'Launching January 2027 — assumptions, no history yet' : 'Zoomers and bundles');
+const OTHER = (k) => k === 'nonzoomer' || k === 'tickborne';
+const GROUP_OF = (k) => /base$/.test(k) ? 'Baseline tests' : (OTHER(k) ? 'Everything else — orders with no Zoomer or baseline test' : (LAUNCH(k) ? 'Launching January 2027 — assumptions, no history yet' : 'Zoomers and bundles'));
 PRODUCTS.push(...(${JSON.stringify(products)}));
 ${BASELINES.map(([k, , , , s]) => `SPLITS.${k} = { t1: 0, t2: ${s}, t3: 0, ot: 0, single: ${Math.round((100 - s) * 10) / 10} };`).join("\n")}
 Object.assign(DEFAULTS, ${JSON.stringify(defaults)});`, "defaults hook");
+script = patch(script, "const sh = famShare(inp, x), b = famBase(inp, x);\n    totalWd += b;", "if (OTHER(x.key)) return;\n    const sh = famShare(inp, x), b = famBase(inp, x);\n    totalWd += b;", "questions skip other lines");
 script = patch(script, "su[x.key] = sv * leadOf(x.key);", "su[x.key] = LAUNCH(x.key) ? 100 : sv * leadOf(x.key);", "solve su 1");
 script = patch(script, "su[x.key] = x.key === 'toxin' ? tv : v * leadOf(x.key);", "su[x.key] = LAUNCH(x.key) ? 100 : (x.key === 'toxin' ? tv : v * leadOf(x.key));", "solve su 2");
 script = patch(script, "a2[x.key] = leadRates && x.key === 'toxin' ? leadRates.toxin : rS * leadOf(x.key);", "a2[x.key] = LAUNCH(x.key) ? 100 : (leadRates && x.key === 'toxin' ? leadRates.toxin : rS * leadOf(x.key));", "solve final");

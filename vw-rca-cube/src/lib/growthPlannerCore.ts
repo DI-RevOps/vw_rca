@@ -73,14 +73,15 @@ PRODUCTS.forEach(x => { DEFAULTS[famBaseKey(x.key)] = x.base; DEFAULTS[famValKey
 DEFAULTS.priceOther = 1000; DEFAULTS.zoomersOther = 2.4;
 // ── extensions (scripts/build-planner-core.mjs) ──
 export const LAUNCH = (k) => /orig$/.test(k);
-export const GROUP_OF = (k) => /base$/.test(k) ? 'Baseline tests' : (LAUNCH(k) ? 'Launching January 2027 — assumptions, no history yet' : 'Zoomers and bundles');
-PRODUCTS.push(...([{"key":"gutbase","name":"Gut Baseline","base":1.08,"value":511},{"key":"hzbase","name":"Hormone Baseline","base":0.56,"value":523},{"key":"fzbase","name":"Foundation Baseline","base":2.1,"value":446},{"key":"nutbase","name":"Nutrient Baseline","base":4.75,"value":538},{"key":"cardiobase","name":"Cardio Baseline","base":0.2,"value":370},{"key":"gutorig","name":"Gut Origins · 2027 launch","base":5,"value":650},{"key":"toxorig","name":"Tox Origins · 2027 launch","base":3,"value":650}]));
+export const OTHER = (k) => k === 'nonzoomer' || k === 'tickborne';
+export const GROUP_OF = (k) => /base$/.test(k) ? 'Baseline tests' : (OTHER(k) ? 'Everything else — orders with no Zoomer or baseline test' : (LAUNCH(k) ? 'Launching January 2027 — assumptions, no history yet' : 'Zoomers and bundles'));
+PRODUCTS.push(...([{"key":"gutbase","name":"Gut Baseline","base":1.08,"value":511},{"key":"hzbase","name":"Hormone Baseline","base":0.56,"value":523},{"key":"fzbase","name":"Foundation Baseline","base":2.1,"value":446},{"key":"nutbase","name":"Nutrient Baseline","base":4.75,"value":538},{"key":"cardiobase","name":"Cardio Baseline","base":0.2,"value":370},{"key":"nonzoomer","name":"Non Zoomer (blood panels)","base":0,"value":0},{"key":"tickborne","name":"Tick Borne","base":0,"value":0},{"key":"gutorig","name":"Gut Origins · 2027 launch","base":5,"value":650},{"key":"toxorig","name":"Tox Origins · 2027 launch","base":3,"value":650}]));
 SPLITS.gutbase = { t1: 0, t2: 64.6, t3: 0, ot: 0, single: 35.4 };
 SPLITS.hzbase = { t1: 0, t2: 87.6, t3: 0, ot: 0, single: 12.4 };
 SPLITS.fzbase = { t1: 0, t2: 67.3, t3: 0, ot: 0, single: 32.7 };
 SPLITS.nutbase = { t1: 0, t2: 70.7, t3: 0, ot: 0, single: 29.3 };
 SPLITS.cardiobase = { t1: 0, t2: 68.6, t3: 0, ot: 0, single: 31.4 };
-Object.assign(DEFAULTS, {"fb_gutbase":1.08,"fv_gutbase":511,"fs_gutbase":64.6,"fb_hzbase":0.56,"fv_hzbase":523,"fs_hzbase":87.6,"fb_fzbase":2.1,"fv_fzbase":446,"fs_fzbase":67.3,"fb_nutbase":4.75,"fv_nutbase":538,"fs_nutbase":70.7,"fb_cardiobase":0.2,"fv_cardiobase":370,"fs_cardiobase":68.6,"fb_gutorig":5,"fv_gutorig":650,"fs_gutorig":0,"fb_toxorig":3,"fv_toxorig":650,"fs_toxorig":0});
+Object.assign(DEFAULTS, {"fb_gutbase":1.08,"fv_gutbase":511,"fs_gutbase":64.6,"fb_hzbase":0.56,"fv_hzbase":523,"fs_hzbase":87.6,"fb_fzbase":2.1,"fv_fzbase":446,"fs_fzbase":67.3,"fb_nutbase":4.75,"fv_nutbase":538,"fs_nutbase":70.7,"fb_cardiobase":0.2,"fv_cardiobase":370,"fs_cardiobase":68.6,"fb_nonzoomer":0,"fv_nonzoomer":0,"fs_nonzoomer":0,"fb_tickborne":0,"fv_tickborne":0,"fs_tickborne":0,"fb_gutorig":5,"fv_gutorig":650,"fs_gutorig":0,"fb_toxorig":3,"fv_toxorig":650,"fs_toxorig":0});
 export const COMBOS = [
   { key: 'c1', name: 'Gut + Total Tox', fams: ['gut', 'ttox'], wd: 16.94, aov: 961 },
   { key: 'c2', name: 'Gut + Hormone', fams: ['gut', 'hz'], wd: 11.02, aov: 994 },
@@ -243,6 +244,7 @@ export function qnaFor(inp) {
   const avgBundle = 0.60 * zoomAvg + 0.40 * ownVal;
   let sw = 0, swv = 0, totalWd = 0;
   PRODUCTS.forEach(x => {
+    if (OTHER(x.key)) return;
     const sh = famShare(inp, x), b = famBase(inp, x);
     totalWd += b;
     if (sh >= 1) return;

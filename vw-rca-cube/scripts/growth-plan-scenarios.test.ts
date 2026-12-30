@@ -17,3 +17,8 @@ test("cleanScenario survives junk and cleanName trims", () => {
   assert.equal(cleanName("  FY2027   plan  "), "FY2027 plan");
   assert.equal(cleanName("   "), "");
 });
+
+test("cleanScenario keeps the hand-edits marker", () => {
+  assert.equal(cleanScenario({ inp: {}, edits: true }).edits, true);
+  assert.equal(cleanScenario({ inp: {}, edits: "yes" }).edits, undefined);
+});

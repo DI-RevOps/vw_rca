@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mergePlanData } from "../src/lib/growthPlanData.ts";
+import { editedInputs, mergePlanData, scenarioInputs } from "../src/lib/growthPlanData.ts";
 import { DEFAULTS, PlannerModel, evaluate } from "../src/lib/growthPlanner.ts";
 
 const modelOf = (inp: any) => { const m = new PlannerModel({}); m.applyInputs(inp); return m; };
@@ -35,4 +35,20 @@ test("no data keeps the planner's defaults and the plan still evaluates to finit
   assert.ok(Number.isFinite(e.gap) && e.gap >= 0);
   const e2 = evaluate(modelOf(mergePlanData(data).inp));
   assert.ok(Number.isFinite(e2.pl.pTarget) && e2.pl.pTarget > 118e6);
+});
+
+test("a saved plan keeps only hand edits (and the target), so measured figures follow the data", () => {
+  const then = mergePlanData(data).inp;
+  const saved = { inp: editedInputs({ ...then, price1: 900, fb_gutorig: 12 }, then), edits: true };
+  assert.deepEqual(saved.inp, { growth: 20, price1: 900, fb_gutorig: 12 });
+  const now = mergePlanData({ ...data, asOf: "2026-12-31", revenue: { achieved: 121e6, wdShare: 95 } });
+  const inp = { ...now.inp, ...scenarioInputs(saved, now.source) };
+  assert.equal(inp.achieved, 121e6); assert.equal(inp.asOf, "2026-12-31"); assert.equal(inp.price1, 900); assert.equal(inp.fb_gutorig, 12);
+});
+
+test("a plan saved before this fix (every input stored) does not override measured figures", () => {
+  const now = mergePlanData(data);
+  const old = { inp: { ...now.inp, achieved: 1, asOf: "2026-01-02", price1: 900 } };
+  const inp = { ...now.inp, ...scenarioInputs(old, now.source) };
+  assert.equal(inp.achieved, 118e6); assert.equal(inp.asOf, "2026-12-28"); assert.equal(inp.price1, 900);
 });

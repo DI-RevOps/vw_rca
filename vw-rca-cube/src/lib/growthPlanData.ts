@@ -46,5 +46,15 @@ export function mergePlanData(data: PlanData | null | undefined): Merged {
   return { inp, source, missing: data.missing, unmapped: data.unmappedFamilies, asOf: data.asOf };
 }
 
-/** Saved scenarios keep the whole input set; flag the ones the data has since moved on from. */
+/** What a save stores: the inputs changed by hand (and always the growth target), so everything else follows the data. */
+export function editedInputs(inp: Record<string, any>, data: Record<string, any>): Record<string, any> {
+  return Object.fromEntries(Object.entries(inp).filter(([k, v]) => k === "growth" || v !== data[k]));
+}
+
+/** A saved plan's inputs to lay over today's data. Plans saved without `edits` stored every input, so their measured ones are dropped. */
+export function scenarioInputs(sc: { inp: Record<string, any>; edits?: boolean }, source: Record<string, Source>): Record<string, any> {
+  return sc.edits ? sc.inp : Object.fromEntries(Object.entries(sc.inp).filter(([k]) => source[k] !== "data"));
+}
+
+/** Where an input came from. */
 export function sourceOf(source: Record<string, Source>, key: string): Source { return source[key] ?? "default"; }

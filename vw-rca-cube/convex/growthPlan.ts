@@ -10,7 +10,7 @@ const PREFIX = "growth-plan:";
 export const MAX_SCENARIOS = 40;
 const MAX_NAME = 60;
 
-export type Scenario = { inp: Record<string, number | string | boolean>; solved?: boolean; period?: string; qsel?: string[]; baseline?: string };
+export type Scenario = { inp: Record<string, number | string | boolean>; edits?: boolean; solved?: boolean; period?: string; qsel?: string[]; baseline?: string };
 
 /** Keep only plain numbers, short strings and booleans from the inputs, and the page's own period / baseline names. */
 export function cleanScenario(raw: unknown): Scenario {
@@ -24,6 +24,7 @@ export function cleanScenario(raw: unknown): Scenario {
     else if (typeof x === "string") inp[k] = x.slice(0, 20);
   }
   const out: Scenario = { inp };
+  if (r.edits === true) out.edits = true;
   if (typeof r.solved === "boolean") out.solved = r.solved;
   if (typeof r.period === "string" && /^[a-z0-9]{1,8}$/.test(r.period)) out.period = r.period;
   if (Array.isArray(r.qsel)) out.qsel = r.qsel.filter((q): q is string => ["q", "q2", "q3", "q4"].includes(q as string));

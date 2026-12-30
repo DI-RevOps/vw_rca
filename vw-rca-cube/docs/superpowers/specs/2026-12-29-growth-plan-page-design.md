@@ -85,3 +85,10 @@ None blocking. Placeholders: 20% target and the file's judgement defaults, to be
 - Added to the design: five baseline-test family cards (Gut, Hormone, Foundation, Nutrient, Cardio, measured from Cube) and two cards for products launching January 2027 (Gut Origins, Tox Origins). Launch cards are delivered at 100% and Solve counts them first, so their revenue reduces what Solve finds elsewhere. Their volumes (5 and 3 orders per weekday) and price ($650) are placeholders to be replaced in Model inputs.
 - The five questions sit at the bottom of the page.
 - Engine mapping fix: baseline products no longer fold into their zoomer family.
+
+## Revised 2026-12-30 (fixes)
+
+- Base year is pinned to 2026 and plan year to 2027 (`planWindow`), so the page does not move on to 2028 on 1 January.
+- A saved scenario stores only the inputs changed by hand (and the growth target). Measured figures are read fresh each time.
+- Non Zoomer (a la carte blood panels) and Tick Borne have cards, counting only orders with no Zoomer or baseline test.
+  They are left out of the bundle-mix questions. The funnel still follows the dashboard's current window, not 2026.

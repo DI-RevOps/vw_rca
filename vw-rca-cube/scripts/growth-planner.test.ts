@@ -42,8 +42,21 @@ test("cleanInputs fills missing keys", () => {
   assert.equal(x.price1, DEFAULTS.price1);
 });
 
-test("the plan carries 15 families, 5 baselines and 2 January 2027 launches", () => {
-  assert.equal(PRODUCTS.length, 22);
+test("Non Zoomer and Tick Borne are standalone-only cards, empty until data fills them, and stay out of the bundle-mix questions", () => {
+  assert.equal(DEFAULTS.fb_nonzoomer, 0);
+  assert.equal(DEFAULTS.fb_tickborne, 0);
+  const ann = { planYear: 2027, baseYear: 2026, annualise: true, asOf: "2026-12-20", achieved: 108e6, growth: 20 };
+  const filled = { ...ann, fb_nonzoomer: 300, fv_nonzoomer: 350, fb_tickborne: 20, fv_tickborne: 1000 };
+  const without = model(ann, undefined, "runrate", true), with_ = model(filled, undefined, "runrate", true);
+  const nz = evaluate(with_).out.products.fam.find((f: any) => f.key === "nonzoomer");
+  assert.ok(nz.contribRev > 0 && !nz.hasBundled);
+  assert.ok(with_.state.su.gut < without.state.su.gut, "the other families carry less");
+  const a = qnaFor(without.state.inp), b = qnaFor(with_.state.inp);
+  for (const k of ["avgStand", "pointValue", "ordersStand"]) near(b[k] as number, a[k] as number, k);
+});
+
+test("the plan carries 15 families, 5 baselines, 2 other lines and 2 January 2027 launches", () => {
+  assert.equal(PRODUCTS.length, 24);
   assert.deepEqual(PRODUCTS.filter(p => LAUNCH(p.key)).map(p => p.key), ["gutorig", "toxorig"]);
   assert.equal(PRODUCTS.filter(p => /base$/.test(p.key)).length, 5);
 });
@@ -75,7 +88,7 @@ test("setInput keeps the plan finite across a zero target and year changes; a ze
 test("the view model renders for a solved plan without NaN", () => {
   const m = model({ planYear: 2027, baseYear: 2026, annualise: true, asOf: "2026-12-20", achieved: 108e6 }, undefined, "runrate", true);
   const v = m.renderVals();
-  assert.equal(v.families.length, 22);
-  assert.ok(v.families.filter((f: any) => f.groupStart).length === 3);
+  assert.equal(v.families.length, 24);
+  assert.ok(v.families.filter((f: any) => f.groupStart).length === 4);
   assert.ok(!/NaN/.test(JSON.stringify(v, (_, x) => (typeof x === "function" ? undefined : x))));
 });

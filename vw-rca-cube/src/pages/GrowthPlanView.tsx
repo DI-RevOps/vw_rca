@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/lib/api";
 import { useRcaAction } from "@/lib/rca";
-import { mergePlanData, type Merged } from "@/lib/growthPlanData";
+import { editedInputs, mergePlanData, scenarioInputs, type Merged } from "@/lib/growthPlanData";
 import { PlannerModel } from "@/lib/growthPlanner";
 import { pw } from "./gatePw";
 import { Template } from "./growthplan/Template";
@@ -13,7 +13,7 @@ const MONO = '"GT Pressura Mono","Roboto Mono",monospace';
 const btnStyle = (primary: boolean, off: boolean) =>
   `font-family:${MONO};font-size:9.5px;letter-spacing:0.1em;text-transform:uppercase;padding:7px 12px;border:1px solid ${primary ? "#161616" : off ? "#E4E4E4" : "#C4C4C4"};background:${primary ? "#161616" : "transparent"};color:${primary ? "#FFFFFF" : off ? "#C4C4C4" : "#161616"};cursor:${off ? "default" : "pointer"};border-radius:2px;`;
 
-type Scenario = { inp: Record<string, any>; period?: string; qsel?: string[]; baseline?: string };
+type Scenario = { inp: Record<string, any>; edits?: boolean; period?: string; qsel?: string[]; baseline?: string };
 
 /**
  * The Growth Plan 2027 planner (design file, run as-is: src/lib/growthPlannerCore.ts and growthplan/template.html are generated from it)
@@ -32,9 +32,11 @@ export function GrowthPlanView() {
   const model = useRef<PlannerModel | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const autoLoaded = useRef(false);
+  /** The model's inputs as the data alone gives them; anything that differs was changed by hand. */
+  const dataInp = useRef<Record<string, any>>({});
 
   const apply = useCallback((m: PlannerModel, sc: Scenario) => {
-    m.applyInputs({ ...merged!.inp, ...sc.inp } as any);
+    m.applyInputs({ ...merged!.inp, ...scenarioInputs(sc, merged!.source) } as any);
     m.syncPlan({ period: sc.period ?? m.state.period, qsel: sc.qsel?.length ? sc.qsel : m.state.qsel, baseline: (sc.baseline as any) ?? m.state.baseline });
     m.solveTo(0.99);
   }, [merged]);
@@ -49,9 +51,11 @@ export function GrowthPlanView() {
         m.applyInputs(mg.inp);
         m.solveTo(0.99);
         m._panel = { current: null };
+        const base: Record<string, any> = { ...m.state.inp };
+        dataInp.current = base;
         // inputs measured from the dashboard's data carry a dot in Model inputs
         const fields = (m as any).fields.bind(m);
-        (m as any).fields = (defs: any[]) => fields(defs.map(d => (mg.source[d.key] === "data" ? { ...d, label: `${d.label} ●` } : d)));
+        (m as any).fields = (defs: any[]) => fields(defs.map(d => (mg.source[d.key] === "data" && m.state.inp[d.key] === base[d.key] ? { ...d, label: `${d.label} ●` } : d)));
         m.onChange = bump;
         model.current = m;
         setMerged(mg);
@@ -94,11 +98,12 @@ export function GrowthPlanView() {
       const name = n.trim();
       if (!name) return;
       try {
-        await saveM({ password: pw(), name, scenario: { inp: m.state.inp, solved: true, period: m.state.period, qsel: m.state.qsel, baseline: m.state.baseline } });
+        await saveM({ password: pw(), name, scenario: { inp: editedInputs(m.state.inp, dataInp.current), edits: true, solved: true, period: m.state.period, qsel: m.state.qsel, baseline: m.state.baseline } });
         setLoaded(name); setNote(`Saved “${name}”.`);
       } catch (e: any) { setNote(String(e?.message ?? e)); }
     };
-    const measured = Object.values(merged.source).filter(s => s === "data").length;
+    const edited = Object.keys(m.state.inp).filter(k => m.state.inp[k] !== dataInp.current[k]);
+    const measured = Object.entries(merged.source).filter(([k, s]) => s === "data" && !edited.includes(k)).length;
     v.storeActions = [
       act(loaded ? `Save “${loaded}”` : `Save as ${PLAN_NAME}`, () => save(loaded ?? PLAN_NAME), { primary: true }),
       act("Save as…", () => { const n = window.prompt("Name this scenario"); if (n) void save(n); }),
@@ -107,7 +112,7 @@ export function GrowthPlanView() {
       ...(loaded && named.includes(loaded) ? [act("Delete", () => { if (window.confirm(`Delete “${loaded}” for everyone?`)) { void removeM({ password: pw(), name: loaded }); setLoaded(null); setNote(`Deleted “${loaded}”.`); } })] : []),
     ];
     const when = loaded ? saved?.find(x => x.name === loaded) : null;
-    v.savedLabel = `${when ? `${loaded} · saved ${when.savedBy ?? "by the team"} ${new Date(when.savedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "Dashboard data"} · ${measured} inputs measured from the data (● in Model inputs), the rest are the planner’s own${note ? ` · ${note}` : ""}`;
+    v.savedLabel = `${when ? `${loaded} · saved ${when.savedBy ?? "by the team"} ${new Date(when.savedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "Dashboard data"} · ${measured} inputs measured from the data (● in Model inputs)${edited.length ? `, ${edited.length} changed by hand` : ""}, the rest are the planner’s own${note ? ` · ${note}` : ""}`;
     return v;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [merged, saved, loaded, note, model.current?.state, apply]);
