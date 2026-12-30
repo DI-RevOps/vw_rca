@@ -4,7 +4,7 @@
 //
 // The Growth plan page sums revenue by day, 1 Jan to the as-of date (analytics/growthPlan.ts). Overview reads one total for the window.
 // Both come from rfm_orders.revenue, so they must agree to the dollar; also prints the planner inputs measured over the same window
-// for a read-through (aggregates only). Exit 1 when revenue differs by more than $1 or a family is unmapped.
+// for a read-through (aggregates only). Exit 1 when revenue differs by more than $1. Unmapped families (e.g. Non Zoomer) are listed, not an error.
 import { load, ordersRows } from "../analytics/cube";
 import { buildPlanData } from "../analytics/growthPlan";
 import { num } from "../analytics/powerbi";
@@ -25,4 +25,4 @@ console.log(`Plan, sum of days     $${p.revenue.achieved.toFixed(2)}   differenc
 console.log(`Sum of family rows    $${famRev.toFixed(2)}   difference to total $${(famRev - total).toFixed(2)}`);
 console.log(`Weekday share ${p.revenue.wdShare.toFixed(1)}%   bundle orders ${p.bundle?.orders ?? 0}   unmapped families: ${p.unmappedFamilies.join(", ") || "none"}`);
 for (const f of p.families.sort((a, b) => b.base - a.base)) console.log(`  ${f.key.padEnd(14)} ${f.base.toFixed(1).padStart(7)} orders/weekday   in a bundle ${f.share.toFixed(1).padStart(5)}%   standalone $${f.value?.toFixed(0) ?? "—"}`);
-process.exit(Math.abs(diff) > 1 || p.unmappedFamilies.length ? 1 : 0);
+process.exit(Math.abs(diff) > 1 ? 1 : 0);

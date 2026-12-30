@@ -6,7 +6,7 @@ import type { PlanData } from "../../analytics/growthPlan";
 import { DEFAULTS, PRODUCTS, type PlanInputs } from "./growthPlanner";
 
 export type Source = "data" | "default";
-export type Merged = { inp: PlanInputs; source: Record<string, Source>; missing: string[]; asOf: string | null };
+export type Merged = { inp: PlanInputs; source: Record<string, Source>; missing: string[]; unmapped: string[]; asOf: string | null };
 
 /** The page's starting plan: plan year 2027 on a 2026 base, annualised from the year so far, 20% growth (the planner's own target). */
 export const FY_PLAN = { baseYear: 2026, planYear: 2027, annualise: true, growth: 20 } as const;
@@ -18,7 +18,7 @@ export function mergePlanData(data: PlanData | null | undefined): Merged {
   const source: Record<string, Source> = {};
   for (const k of Object.keys(inp)) source[k] = "default";
   const set = (k: string, v: number | string, from: Source = "data") => { inp[k] = v; source[k] = from; };
-  if (!data) return { inp, source, missing: ["All inputs (engine unavailable)"], asOf: null };
+  if (!data) return { inp, source, missing: ["All inputs (engine unavailable)"], unmapped: [], asOf: null };
 
   const year = Number(data.asOf.slice(0, 4));
   inp.baseYear = year; inp.planYear = year + 1;
@@ -43,7 +43,7 @@ export function mergePlanData(data: PlanData | null | undefined): Merged {
     if (f.m2 != null) set("m2", r2(f.m2));
     if (f.m3 != null) set("m3", r2(f.m3));
   }
-  return { inp, source, missing: data.missing, asOf: data.asOf };
+  return { inp, source, missing: data.missing, unmapped: data.unmappedFamilies, asOf: data.asOf };
 }
 
 /** Saved scenarios keep the whole input set; flag the ones the data has since moved on from. */

@@ -251,7 +251,7 @@ export function GrowthPlanView() {
             </tbody>
           </table>
         </div>
-        <div className="gp-pad gp-note">Revenue for a family shows its standalone increase (or, for a family that only sells as a bundle, its bundled increase). Bundle revenue is priced by bundle size in the Bundles card. Combinations that feed it: {COMBOS.map(c => `${c.name} ${num(Number(plan.inp[`cw_${c.key}`] ?? c.wd), 1)}/wd`).join(" · ")}.</div>
+        <div className="gp-pad gp-note">{merged.unmapped.length ? <>Products the planner has no family for ({merged.unmapped.join(", ")}) are counted in revenue so far but have no card. </> : null}Revenue for a family shows its standalone increase (or, for a family that only sells as a bundle, its bundled increase). Bundle revenue is priced by bundle size in the Bundles card. Combinations that feed it: {COMBOS.map(c => `${c.name} ${num(Number(plan.inp[`cw_${c.key}`] ?? c.wd), 1)}/wd`).join(" · ")}.</div>
       </section>
 
       {qa ? (

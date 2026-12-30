@@ -68,3 +68,13 @@ Exact bundle and own-bundle definitions at the order-line level (what makes a "2
 
 ## Open question
 None blocking. Placeholders: 20% target and the file's judgement defaults, to be replaced with the saved FY2027 inputs if they are exported later.
+
+## Calls made while building
+
+- Saved scenarios are `appMeta` rows (`growth-plan:<name>`), like the Growth page's decisions, not a new table. Any team login can save; rep logins are refused by the gate.
+- A scenario stores the inputs, target, period and baseline; Solve runs again when it loads (manual per-family lever edits are not saved).
+- The funnel (signups, 1st/2nd/3rd orders, median order values) is read from the dashboard's current window in the new-clinic tables, so its length is whatever that window is (shown as "days in the funnel window"). The planner's own numbers cover 181 days.
+- Per-family tier splits (SPLITS) are not measured: the planner uses one company-wide tier mix and prices, so only each family's bundled share, orders per weekday and standalone value are measured.
+- "Slow weekdays" for the plan year = weekdays the holiday table marks closed (6 for 2027, the planner's own default).
+- Products with no planner family (Non Zoomer, Tick Borne) count in revenue so far but have no card; the page lists them.
+- Bundle orders use Cube's `bundle_orders` (67K for 2026 so far, ~185 a day), which is broader than the planner's file figure (~149 a day); revenue and weekday share reconcile to the dollar with Overview (scripts/growth-plan-reconcile.ts).

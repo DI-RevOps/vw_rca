@@ -68,10 +68,10 @@ const median = (xs: number[]): number | null => {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
 
-/** Weekday holidays (Mon–Fri) of a calendar year from the dashboard's holiday table; null when the table has none for that year. */
+/** Weekdays (Mon–Fri) the dashboard's holiday table marks as closed in a calendar year (the planner's "slow days"); null when the table has none for that year. */
 export function planSlowDays(year: number): number | null {
   let n = 0, any = false;
-  for (const [d] of HOLIDAYS) if (d.startsWith(`${year}-`)) { any = true; if (isWeekday(d)) n++; }
+  for (const [d] of HOLIDAYS) if (d.startsWith(`${year}-`)) { any = true; if (isWeekday(d) && HOLIDAYS.get(d)!.cls === "closed") n++; }
   return any ? n : null;
 }
 
@@ -116,7 +116,6 @@ export function buildPlanData(args: { start: string; end: string; planYear: numb
   }));
   const combos = COMBO_SETS.map(([key, fams]) => ({ key, wd: weekdays > 0 ? (comboN.get([...fams].sort().join("+")) ?? 0) / weekdays : 0 }));
   if (!families.length) missing.push("Product family orders");
-  if (unmapped.size) missing.push(`Families not in the planner: ${[...unmapped].sort().join(", ")}`);
   if (bundleOrders <= 0) missing.push("Bundle orders");
   const slowDays = planSlowDays(args.planYear);
   if (slowDays == null) missing.push("Holidays for the plan year");

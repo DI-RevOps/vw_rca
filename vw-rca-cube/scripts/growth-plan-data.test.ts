@@ -38,7 +38,7 @@ test("buildPlanData: revenue, weekday share, per-weekday orders, bundled share, 
   assert.equal(p.bundle!.orders, 30);
   assert.equal(p.bundle!.days, 7);
   assert.deepEqual(p.unmappedFamilies, ["Mystery Panel"]);
-  assert.ok(p.missing.some(m => m.includes("Mystery Panel")));
+  assert.ok(!p.missing.some(m => m.includes("Mystery Panel"))); // listed on the page, not a missing input
   assert.ok(p.missing.includes("New-clinic funnel"));
 });
 
@@ -54,6 +54,6 @@ test("buildPlanData: funnel medians, and empty inputs never produce NaN", () => 
 
 test("planSlowDays counts weekday holidays, or null when the table does not cover the year", () => {
   assert.equal(planSlowDays(1999), null);
-  const n = planSlowDays(2026);
-  assert.ok(n === null || (n >= 0 && n <= 15));
+  assert.equal(planSlowDays(2027), 6); // closed weekdays only: not MLK-type days that run normally, not part-days
+
 });
