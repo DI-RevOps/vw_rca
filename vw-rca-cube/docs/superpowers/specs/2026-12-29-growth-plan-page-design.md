@@ -92,3 +92,10 @@ None blocking. Placeholders: 20% target and the file's judgement defaults, to be
 - A saved scenario stores only the inputs changed by hand (and the growth target). Measured figures are read fresh each time.
 - Non Zoomer (a la carte blood panels) and Tick Borne have cards, counting only orders with no Zoomer or baseline test.
   They are left out of the bundle-mix questions. The funnel still follows the dashboard's current window, not 2026.
+
+## Added 2026-12-31: order values and required against actual
+- Solve prices new providers' 1st, 2nd and 3rd orders at the measured medians (or what was typed). The generated solver's own $550 / $800 / $800 are no longer used (`PlannerModel.solveTo`, `src/lib/growthPlanner.ts`). New business still takes 7% of the gap, so the conversion it needs is higher.
+- A table above Goals by state compares what each lever needs with what was achieved (`src/lib/requiredRates.ts`, `RequiredRates.tsx`).
+  - Bundled and standalone orders, and each product: orders per weekday against the same period a year earlier (`lastFamilies` from `analytics/growthPlan.ts`, so it needs the matching engine).
+  - Conversion: today's rates only; no earlier year is kept.
+  - A product over four times its year-earlier volume reads "New or still ramping".

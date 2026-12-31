@@ -77,3 +77,10 @@ test("orders with no planner family get a Non Zoomer or Tick Borne card; add-ons
   assert.deepEqual(of("gut"), { key: "gut", base: 2, value: 700, share: 0 });
   assert.deepEqual(p.unmappedFamilies, []);
 });
+
+test("last year's orders per weekday by product, from the same window a year earlier", () => {
+  const last = { start: "2025-03-02", end: "2025-03-08", fams }; // Sun to Sat: 5 weekdays
+  const p = buildPlanData({ start: "2026-03-02", end: "2026-03-08", planYear: 2027, days, fams, funnel: null, last });
+  assert.deepEqual(p.lastFamilies, p.families.map(({ key, base, share }) => ({ key, base, share })));
+  assert.equal(buildPlanData({ start: "2026-03-02", end: "2026-03-08", planYear: 2027, days, fams, funnel: null }).lastFamilies, undefined);
+});

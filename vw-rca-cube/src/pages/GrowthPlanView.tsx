@@ -5,18 +5,20 @@ import { useRcaAction } from "@/lib/rca";
 import { editedInputs, mergePlanData, scenarioInputs, type Merged } from "@/lib/growthPlanData";
 import { PlannerModel, evaluate, type SavedLevers } from "@/lib/growthPlanner";
 import { splitPlan, stateModel } from "@/lib/stateSplit";
+import { requiredRates } from "@/lib/requiredRates";
 import { stateName } from "../../analytics/geoKey";
 import { pw } from "./gatePw";
 import { Template } from "./growthplan/Template";
+import { RequiredRates } from "./growthplan/RequiredRates";
 import { StateGoals, type StateInputs, type StateView } from "./growthplan/StateTargets";
 import rawTemplate from "./growthplan/template.html?raw";
 
-/** Goals by state goes above the tree; the generated markup stays untouched. */
+/** Required against actual, then goals by state, go above the tree; the generated markup stays untouched. */
 const TREE = '  <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:28px;">';
 /** The growth target's figure becomes a box to type it in, beside the planner's slider. */
 const GROWTH = /(<span [^>]*>)\{\{ growthLabel \}\}<\/span>/;
 const BOX = '<input type="number" aria-label="Growth target %" min="0" max="50" step="0.5" value="{{ growth }}" sc-camel-on-change="{{ onTyped }}" style="width:74px;font:inherit;color:inherit;text-align:right;padding:2px 4px;border:1px solid #161616;">%</span>';
-const template = rawTemplate.replace(TREE, m => `<div data-slot="stateGoals"></div>${m}`).replace(GROWTH, (_, span) => `${span}${BOX}`);
+const template = rawTemplate.replace(TREE, m => `<div data-slot="rates"></div><div data-slot="stateGoals"></div>${m}`).replace(GROWTH, (_, span) => `${span}${BOX}`);
 /** Page parts above the map: always the company's, also while the tree shows a state. */
 const COMPANY_PART = ["planYearLabel", "targetLabel", "headlineNote", "growth", "growthLabel", "onGrowth", "onTyped", "planLabel", "periods", "inputsSummary", "savedLabel", "storeActions",
   "inputsOpen", "onToggleInputs", "inputsToggleLabel", "inputsToggleStyle", "inputGroups", "annualiseLabel", "annualiseNote", "annualiseStyle", "onToggleAnnualise"];
@@ -186,6 +188,9 @@ export function GrowthPlanView() {
     };
   }, [geo.data, settled, picked]);
 
+  // the company's plan, also while the tree shows a state
+  const rates = useMemo(() => (model.current && merged && settled ? requiredRates(model.current, merged.lastFamilies) : null), [merged, settled]);
+
   const treeVals = (() => {
     if (!vals || !state || !picked) return vals;
     const v = state.renderVals(), name = stateName(picked);
@@ -209,7 +214,7 @@ export function GrowthPlanView() {
           The two 2027 launch cards (Gut Origins, Tox Origins) use placeholder volumes and prices until the launch plan is entered in Model inputs.
         </div>
       )}
-      <Template html={template} vals={{ ...treeVals, stateGoals: <StateGoals view={view} err={geo.err} /> }} />
+      <Template html={template} vals={{ ...treeVals, rates: rates ? <RequiredRates rates={rates} /> : null, stateGoals: <StateGoals view={view} err={geo.err} /> }} />
     </div>
   );
 }

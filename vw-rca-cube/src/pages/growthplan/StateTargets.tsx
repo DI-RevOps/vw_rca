@@ -21,11 +21,11 @@ export type StateView = {
   edits: Record<string, number>; setEdit: (code: string, up: number | null) => void; clearEdits: () => void;
 };
 
-const BLUE = "#0142E2", INK = "#161616", GREY = "#6B6B6B", PALE = "#EEF3FE", LINE = "#EDEDED";
+export const BLUE = "#0142E2", INK = "#161616", GREY = "#6B6B6B", PALE = "#EEF3FE", LINE = "#EDEDED";
 const RAMP = ["#DCE5FC", "#A9BEF7", "#6F92F0", "#3565E8", "#0135B5"];
 const mono: CSSProperties = { fontFamily: '"GT Pressura Mono","Roboto Mono",monospace' };
-const label: CSSProperties = { ...mono, fontSize: 10, letterSpacing: "0.08em", textTransform: "uppercase", color: GREY };
-const box: CSSProperties = { background: "#FFFFFF", border: "1px solid #E4E4E4", padding: 18 };
+export const label: CSSProperties = { ...mono, fontSize: 10, letterSpacing: "0.08em", textTransform: "uppercase", color: GREY };
+export const box: CSSProperties = { background: "#FFFFFF", border: "1px solid #E4E4E4", padding: 18 };
 
 
 const usd = (v: number) => { const a = Math.abs(v), s = v < 0 && a >= 0.5 ? "−$" : "$"; return a >= 1e6 ? `${s}${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${s}${Math.round(a / 1e3)}K` : `${s}${Math.round(a)}`; };
@@ -97,8 +97,8 @@ const cred = (value: ReactNode, note = "", of?: number) => (
     {note ? <div style={{ fontSize: 10.5, color: GREY }}>{note}</div> : null}
   </td>
 );
-const td: CSSProperties = { padding: "8px 8px", textAlign: "right", whiteSpace: "nowrap", borderBottom: `1px solid ${LINE}` };
-const th: CSSProperties = { ...td, ...label, letterSpacing: 0, verticalAlign: "bottom", whiteSpace: "normal" };
+export const td: CSSProperties = { padding: "8px 8px", textAlign: "right", whiteSpace: "nowrap", borderBottom: `1px solid ${LINE}` };
+export const th: CSSProperties = { ...td, ...label, letterSpacing: 0, verticalAlign: "bottom", whiteSpace: "normal" };
 const button = (on = false): CSSProperties => ({ ...mono, fontSize: 10, padding: "7px 11px", border: `1px solid ${INK}`, background: on ? INK : "#FFFFFF", color: on ? "#FFFFFF" : INK, cursor: "pointer" });
 
 /** The picked state's increase: drag the slider or type it. A drag counts on release, so the states are not split again at every step. */
