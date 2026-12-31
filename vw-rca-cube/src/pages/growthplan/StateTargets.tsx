@@ -17,6 +17,26 @@ const label: CSSProperties = { ...mono, fontSize: 10, letterSpacing: "0.08em", t
 const box: CSSProperties = { background: "#FFFFFF", border: "1px solid #E4E4E4", padding: 18 };
 const cell: CSSProperties = { padding: "6px 8px", textAlign: "right", whiteSpace: "nowrap", borderBottom: "1px solid #EDEDED" };
 
+/** Share of this year's new sign-ups who have ordered; -1 when nobody signed up. */
+const conversion = (f: Funnel) => (f.new_accounts > 0 ? f.signed_ordered / f.new_accounts : -1);
+const share = (v: number) => (v < 0 ? "—" : pct(v, 0));
+
+/** A titled group of small figures, two to a row: name, number, one short line. */
+const tiles = (title: string, items: Array<[string, string, string]>) => (
+  <div>
+    <div style={{ ...label, margin: "0 0 6px" }}>{title}</div>
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 8 }}>
+      {items.map(([name, value, note]) => (
+        <div key={name} style={{ ...box, padding: "12px 14px" }}>
+          <div style={{ fontSize: 12, color: GREY }}>{name}</div>
+          <div style={{ fontSize: 24, fontWeight: 600, letterSpacing: "-0.02em", margin: "4px 0 2px" }}>{value}</div>
+          <div style={{ fontSize: 11, color: "#767676", lineHeight: 1.35 }}>{note}</div>
+        </div>
+      ))}
+    </div>
+  </div>
+);
+
 const tight: CSSProperties = { padding: "6px 5px", letterSpacing: 0 };
 
 const usd = (v: number) => { const a = Math.abs(v), s = v < 0 ? "−$" : "$"; return a >= 1e6 ? `${s}${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${s}${Math.round(a / 1e3)}K` : `${s}${Math.round(a)}`; };
@@ -91,15 +111,16 @@ export function StateTargets({ data, err, baseFull, target, part, period, us, mi
     ["base", "2026 pace", r => r.base * part, usd], ["goal", "2027 goal", r => r.goal * part, usd], ["growth", "Growth", r => r.growth, signed],
     ["yoy", "2026 vs 2025", r => (r.r25 > 0 ? r.r26 / r.r25 - 1 : 0), signed], ["potential", "Potential", r => r.potential, usd],
     ["tam", "TAM", r => r.tam, int], ["sam", "SAM", r => r.sam, int], ["left", "Left out", r => r.left, int], ["pen", "Penetration", r => r.pen, v => pct(v, 2)],
-    ...(data.funnel ? ([["reached", "Reached", r => r.funnel.reached, int], ["signed", "Signed up", r => r.funnel.new_accounts, int],
-      ["ordering", "Ordering", r => r.funnel.ordering, int], ["ordering3", "3+ orders", r => r.funnel.ordering3, int]] as Array<[string, string, (r: Row) => number, (v: number) => string]>) : []),
+    ...(data.funnel ? ([["signed", "Sign-ups", r => r.funnel.new_accounts, int], ["conv", "Conv.", r => conversion(r.funnel), share],
+      ["ordering", "Ordering", r => r.funnel.ordering, int], ["ordering3", "3+", r => r.funnel.ordering3, int],
+      ["reached", "Reached", r => r.funnel.reached, int]] as Array<[string, string, (r: Row) => number, (v: number) => string]>) : []),
   ];
   const sorter = columns.find(c => c[0] === sort.k);
   const table = [...plan.rows].sort((a, b) => (sort.up ? 1 : -1) * (sorter ? sorter[2](a) - sorter[2](b) : nameOf(b.code).localeCompare(nameOf(a.code))));
   const extra = [["US, state unknown", plan.usOther], ["International", plan.intl], ["Total", { base: baseFull, goal: target }]] as const;
 
   const download = () => {
-    const lines = [["State", ...columns.map(c => c[1]), "Credentials to target"], ...table.map(r => [nameOf(r.code), ...columns.map(c => String(Math.round(c[2](r) * 1e4) / 1e4)), r.credentials.slice(0, 3).map(c => c.credential).join(" / ")]),
+    const lines = [["State", ...columns.map(c => c[1]), "Credentials to target"], ...table.map(r => [nameOf(r.code), ...columns.map(c => (c[0] === "conv" && c[2](r) < 0 ? "" : String(Math.round(c[2](r) * 1e4) / 1e4))), r.credentials.slice(0, 3).map(c => c.credential).join(" / ")]),
       ...extra.map(([n, x]) => [n, String(Math.round(x.base * part)), String(Math.round(x.goal * part))])];
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([lines.map(l => l.map(x => `"${x}"`).join(",")).join("\n")], { type: "text/csv" }));
@@ -120,11 +141,7 @@ export function StateTargets({ data, err, baseFull, target, part, period, us, mi
   const creds = [...new Set([...Object.keys(market), ...Object.keys(data.funnel?.[sel.code] ?? {})])]
     .map(c => ({ c, m: market[c], f: data.funnel?.[sel.code]?.[c] ?? NO_FUNNEL, gap: sel.credentials.find(g => g.credential === c) }))
     .sort((a, b) => (b.gap?.dollars ?? 0) - (a.gap?.dollars ?? 0));
-  const line = (name: string, value: string, note?: string) => (
-    <div key={name} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "5px 0", borderBottom: "1px solid #EDEDED", fontSize: 12 }}>
-      <span style={{ color: GREY }}>{name}{note ? <span style={{ display: "block", fontSize: 10.5, color: "#767676" }}>{note}</span> : null}</span><b style={{ ...mono, flex: "0 0 auto" }}>{value}</b>
-    </div>
-  );
+  const biggest = Math.max(1, ...LEVERS.map(([k]) => sel.levers[k]));
 
   return shell(
     <>
@@ -139,7 +156,7 @@ export function StateTargets({ data, err, baseFull, target, part, period, us, mi
         </div>
       </div>
 
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 16, marginTop: 16, alignItems: "stretch" }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 16, marginTop: 16, alignItems: "flex-start" }}>
         <div style={{ ...box, flex: "3 1 520px", minWidth: 0, position: "relative" }}>
           <div style={{ display: "flex", flexWrap: "wrap" }} role="group" aria-label="Colour the map by">
             {COLOURS.map(([k, n]) => (
@@ -164,49 +181,65 @@ export function StateTargets({ data, err, baseFull, target, part, period, us, mi
           <div style={{ marginTop: 18, overflowX: "auto" }}>
             <div style={label}>{nameOf(sel.code)} by credential, largest opportunity first</div>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11.5, marginTop: 8 }}>
-              <thead><tr>{["Credential", "TAM", "SAM", "Left out", "Penetration", ...(data.funnel ? ["Reached", "Signed up", "Ordering", "3+ orders"] : []), "To add", "Worth"].map((h, i) => <th key={h} style={{ ...cell, ...label, ...tight, textAlign: i ? "right" : "left" }}>{h}</th>)}</tr></thead>
+              <thead><tr>{["Credential", "TAM", "SAM", "Left out", "Penetration", ...(data.funnel ? ["Sign-ups", "Conv.", "Ordering", "3+", "Reached"] : []), "To add", "Worth"].map((h, i) => <th key={h} style={{ ...cell, ...label, ...tight, textAlign: i ? "right" : "left" }}>{h}</th>)}</tr></thead>
               <tbody>{creds.map(({ c, m, f: x, gap }) => (
                 <tr key={c}><td style={{ ...cell, ...tight, textAlign: "left", fontWeight: 600 }}>{c === "Unknown" ? "No credential" : c}</td>
-                  {[...(m ? [int(m[0]), int(m[1]), int(m[1] - m[2]), pct(m[1] > 0 ? m[3] / m[1] : 0, 2)] : ["—", "—", "—", "—"]), ...(data.funnel ? [int(x.reached), int(x.new_accounts), int(x.ordering), int(x.ordering3)] : []), gap ? int(gap.providers) : "—", gap ? usd(gap.dollars) : "—"].map((v, i) => <td key={i} style={{ ...cell, ...tight }}>{v}</td>)}</tr>
+                  {[...(m ? [int(m[0]), int(m[1]), int(m[1] - m[2]), pct(m[1] > 0 ? m[3] / m[1] : 0, 2)] : ["—", "—", "—", "—"]), ...(data.funnel ? [int(x.new_accounts), share(conversion(x)), int(x.ordering), int(x.ordering3), int(x.reached)] : []), gap ? int(gap.providers) : "—", gap ? usd(gap.dollars) : "—"].map((v, i) => <td key={i} style={{ ...cell, ...tight }}>{v}</td>)}</tr>
               ))}</tbody>
             </table>
             <div style={{ fontSize: 11, color: GREY, marginTop: 6 }}>To add: providers needed to match the penetration of the stronger states. Worth: their 2027 revenue, joining through the year.</div>
           </div>
         </div>
 
-        <div style={{ ...box, flex: "2 1 360px", minWidth: 0 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10 }}>
-            <div style={{ fontSize: 20, fontWeight: 600 }}>{nameOf(sel.code)}</div>
-            <div style={{ fontSize: 20, fontWeight: 600, color: BLUE }}>{usd(sel.goal * part)}</div>
+        <aside aria-label={`${nameOf(sel.code)} detail`} style={{ flex: "2 1 360px", minWidth: 0, display: "flex", flexDirection: "column", gap: 14 }}>
+          <div style={{ ...box, border: `1px solid ${INK}` }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10 }}>
+              <div style={{ fontSize: 22, fontWeight: 600 }}>{nameOf(sel.code)}</div>
+              <div style={{ fontSize: 26, fontWeight: 600, color: BLUE }}>{usd(sel.goal * part)}</div>
+            </div>
+            <div style={{ fontSize: 12.5, color: GREY, marginTop: 4 }}>2027 goal, {signed(sel.growth)} on 2026’s {usd(sel.base * part)}</div>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 10, fontSize: 12, color: GREY }}>
+              Target first
+              {sel.credentials.length ? sel.credentials.slice(0, 2).map(c => <b key={c.credential} style={{ color: BLUE, background: "#EEF3FE", padding: "3px 9px", borderRadius: 2 }}>{c.credential}</b>) : <span>no credential below the stronger states</span>}
+            </div>
           </div>
-          <div style={{ fontSize: 12, color: GREY, margin: "4px 0 10px" }}>{signed(sel.growth)} on 2026’s {usd(sel.base * part)}. Target first: <b style={{ color: INK }}>{sel.credentials.slice(0, 2).map(c => c.credential).join(", ") || "no credential below the stronger states"}</b></div>
           {sel.code === "NY" ? (
-            <div style={{ background: "#FEF9E9", border: "1px solid #F1B669", padding: "10px 12px", fontSize: 12, lineHeight: 1.45, marginBottom: 10 }}>
+            <div style={{ background: "#FEF9E9", border: "1px solid #F1B669", padding: "10px 12px", fontSize: 12, lineHeight: 1.45 }}>
               <b>Permit covers Gut Zoomer New York only.</b> Growth is asked of that test alone ({usd(data.ny.gutOnly)} so far in 2026). {usd(sel.atRisk)} a year comes from other tests and is at risk until compliance confirms it.
               <label style={{ display: "flex", gap: 8, marginTop: 8 }}><input type="checkbox" checked={ny} onChange={e => set("geo_ny", e.target.checked)} />Keep the other tests in the plan at 2026’s level (off moves them to other states)</label>
             </div>
           ) : null}
-          <div style={label}>Potential, full year</div>
-          {LEVERS.map(([k, n]) => line(n, usd(sel.levers[k])))}
-          {line("Growth asked beyond the potential", usd(Math.max(0, sel.goal - sel.base - sel.potential)))}
-          <div style={{ ...label, marginTop: 14 }}>Market</div>
-          {line("TAM", int(sel.tam), "registry providers in professions we sell to")}
-          {line("SAM", int(sel.sam), "of those, not billing Medicare")}
-          {line("Left out", int(sel.left), "in the SAM, never signed up")}
-          {line("Penetration", pct(sel.pen, 2), "of the SAM, ordered in the last 12 months")}
-          <div style={{ ...label, marginTop: 14 }}>2026 funnel</div>
-          {data.funnel ? <>
-            {line("Reached", int(f.reached), "had a call or meeting")}
-            {line("Signed up", int(f.new_accounts))}
-            {line("Of those, ordered / 3+ orders", `${int(f.signed_ordered)} / ${int(f.signed_ordered3)}`)}
-            {line("All providers ordering / 3+ orders", `${int(f.ordering)} / ${int(f.ordering3)}`)}
-          </> : <div style={{ fontSize: 12, color: GREY, padding: "6px 0" }}>Not available yet: the funnel data is not live in Cube. Until it is, the “never ordered” lever counts as zero.</div>}
-          <div style={{ ...label, marginTop: 14 }}>Health</div>
-          {line("2026 against 2025, same dates", sel.r25 > 0 ? signed(sel.r26 / sel.r25 - 1) : "—")}
-          {line("Fourth quarter against last year", sel.q4 == null ? "—" : signed(sel.q4))}
-          {line("2025 customers’ spend this year against last", sel.r25 > 0 ? pct(sel.kept / sel.r25) : "—")}
-          {line("Held by the five largest providers", pct(sel.top5))}
-        </div>
+          {data.funnel ? tiles("2026 funnel", [
+            ["New sign-ups", int(f.new_accounts), "accounts opened in 2026"],
+            ["Conversion", share(conversion(f)), `${int(f.signed_ordered)} ordered; ${int(f.signed_ordered3)} with 3+ orders`],
+            ["Ordering", int(f.ordering), `existing too; ${int(f.ordering3)} with 3+ orders`],
+            ["Reached", int(f.reached), "had a call or meeting"],
+          ]) : <div style={{ ...box, fontSize: 12, color: GREY }}>The 2026 funnel is not available yet: its data is not live in Cube. Until it is, the “never ordered” lever counts as zero.</div>}
+          {tiles("Market", [
+            ["Left out", int(sel.left), "never signed up, of the SAM"],
+            ["Penetration", pct(sel.pen, 2), "of the SAM ordered in 12 months"],
+            ["SAM", int(sel.sam), "not billing Medicare"],
+            ["TAM", int(sel.tam), "providers in professions we sell to"],
+          ])}
+          <div>
+            <div style={{ ...label, margin: "0 0 6px" }}>Potential, full year</div>
+            <div style={{ ...box, padding: "12px 14px", display: "grid", gap: 10 }}>
+              {LEVERS.map(([k, n]) => (
+                <div key={k}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 12 }}><span>{n}</span><b style={mono}>{usd(sel.levers[k])}</b></div>
+                  <div style={{ height: 6, background: "#EEF3FE", marginTop: 4 }}><div style={{ height: 6, width: `${(sel.levers[k] / biggest) * 100}%`, background: BLUE, borderRadius: "0 3px 3px 0" }} /></div>
+                </div>
+              ))}
+              <div style={{ fontSize: 11.5, color: GREY, borderTop: "1px solid #EDEDED", paddingTop: 8 }}>Not explained by these: <b style={{ color: INK }}>{usd(Math.max(0, sel.goal - sel.base - sel.potential))}</b></div>
+            </div>
+          </div>
+          {tiles("Health", [
+            ["Against 2025", sel.r25 > 0 ? signed(sel.r26 / sel.r25 - 1) : "—", "revenue, same dates"],
+            ["Fourth quarter", sel.q4 == null ? "—" : signed(sel.q4), "against last year"],
+            ["Kept", sel.r25 > 0 ? pct(sel.kept / sel.r25) : "—", "2025 customers’ spend this year"],
+            ["Top five", pct(sel.top5), "share held by the largest providers"],
+          ])}
+        </aside>
       </div>
 
       <div style={{ ...box, marginTop: 16 }}>
@@ -237,7 +270,7 @@ export function StateTargets({ data, err, baseFull, target, part, period, us, mi
         <p style={{ fontSize: 11.5, color: GREY, lineHeight: 1.55, margin: "12px 0 0", maxWidth: 900 }}>
           Potential shows where there is room, not where growth will happen: tested on 2025 data, it did not predict which states grew in 2026 (rank correlation −0.13).
           Each state’s growth is held between 8% and 35%, except New York; the limits widen when the US goal averages under 16% or over 29%. TAM and SAM leave out dentists, pharmacists, physical therapists and nurses below NP, who almost never order.
-          Penetration is a minimum: only about 65% of our ordering providers can be matched to the national registry. A state is the provider’s, not the patient’s.
+          Penetration is a minimum: only about 65% of our ordering providers can be matched to the national registry. A state is the provider’s, not the patient’s. In the funnel, new sign-ups are accounts opened in 2026, conversion is the share of them that ordered, ordering counts every account with a 2026 order, and reached means a call or meeting in 2026.
         </p>
       </div>
     </>,
