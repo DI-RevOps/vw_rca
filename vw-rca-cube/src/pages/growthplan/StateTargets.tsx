@@ -101,6 +101,24 @@ const td: CSSProperties = { padding: "8px 8px", textAlign: "right", whiteSpace: 
 const th: CSSProperties = { ...td, ...label, letterSpacing: 0, verticalAlign: "bottom", whiteSpace: "normal" };
 const button = (on = false): CSSProperties => ({ ...mono, fontSize: 10, padding: "7px 11px", border: `1px solid ${INK}`, background: on ? INK : "#FFFFFF", color: on ? "#FFFFFF" : INK, cursor: "pointer" });
 
+/** The picked state's increase: drag the slider or type it. A drag counts on release, so the states are not split again at every step. */
+function IncreaseInput({ value, onSet }: { value: string; onSet: (up: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [from, setFrom] = useState(value);
+  // a new figure from outside replaces what was being typed; no remount, so the keyboard focus stays
+  if (from !== value) { setFrom(value); setDraft(null); }
+  const shown = draft ?? value;
+  const release = (e: { currentTarget: HTMLInputElement }) => { if (e.currentTarget.value !== value) onSet(Number(e.currentTarget.value)); };
+  return (
+    <>
+      <input type="range" aria-label="Full-year increase, slider" min="0" max={Math.max(60, Math.ceil(Number(value)))} step="0.1" value={shown} onChange={e => setDraft(e.target.value)} onPointerUp={release} onKeyUp={release} style={{ flex: "1 1 160px", minWidth: 0 }} />
+      <label style={{ display: "flex", alignItems: "center", gap: 6 }}>Full-year increase %
+        <input name="up" type="number" min="0" step="0.1" required value={shown} onChange={e => setDraft(e.target.value)} style={{ width: 80, padding: "5px 8px", fontSize: 14, border: `1px solid ${INK}` }} />
+      </label>
+    </>
+  );
+}
+
 const COLOURS: Array<[string, (when: string) => string, (r: Row) => number, (v: number) => string]> = [
   ["target", w => `${w} target`, r => r.plan.target, usd], ["extra", () => "Extra", r => r.plan.extra, plus],
   ["up", () => "Extra %", r => ratio(r.plan.extra, r.plan.start) ?? 0, signed],
@@ -146,7 +164,7 @@ export function StateGoals({ view, err }: { view: StateView | null; err?: string
     [plan.open < -0.5 ? "Covered beyond the extra" : "Still to find", plan.open, "", ""],
   ];
   if (Math.abs(plan.moved) >= 0.5) levers.push(["Set by hand", plan.moved, "", byHand ? "added to or taken from this state" : "taken by or given to the states set by hand"]);
-    const up = (plan.limit ?? (picked ? edits[picked] : undefined) ?? plan.formulaUp).toFixed(1);
+  const up = (plan.limit ?? (picked ? edits[picked] : undefined) ?? plan.formulaUp).toFixed(1);
   const creds = Object.entries(sel.creds).filter(([, x]) => x.dormant + x.new_accounts + x.ordering > 0).sort((a, b) => Number(a[0] === "Unknown") - Number(b[0] === "Unknown") || b[1].dormant - a[1].dormant || b[1].ordering - a[1].ordering);
   const most = (k: keyof Funnel) => Math.max(1, ...creds.map(([, x]) => x[k]));
   const first = callFirst(sel).slice(0, 2);
@@ -211,12 +229,10 @@ export function StateGoals({ view, err }: { view: StateView | null; err?: string
               </div>
             </div>
             {picked ? (
-              // keyed so the box shows the number now in force after a change from outside it
-              <form key={`${picked} ${up}`} onSubmit={e => { e.preventDefault(); const v = Number(new FormData(e.currentTarget).get("up")); if (Number.isFinite(v) && v >= 0) setEdit(picked, v); }}
+              // keyed by state, so what was typed for one never carries to another
+              <form key={picked} onSubmit={e => { e.preventDefault(); const v = Number(new FormData(e.currentTarget).get("up")); if (Number.isFinite(v) && v >= 0) setEdit(picked, v); }}
                 style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, borderTop: `1px solid ${LINE}`, paddingTop: 10, marginTop: 8, fontSize: 12 }}>
-                <label style={{ display: "flex", alignItems: "center", gap: 6 }}>Full-year increase %
-                  <input name="up" type="number" min="0" step="0.1" required defaultValue={up} style={{ width: 80, padding: "5px 8px", fontSize: 14, border: `1px solid ${INK}` }} />
-                </label>
+                <IncreaseInput value={up} onSet={v => setEdit(picked, v)} />
                 <button type="submit" style={button(true)}>Set</button>
                 {byHand ? <><button type="button" onClick={() => setEdit(picked, null)} style={button()}>Use formula</button><span style={{ color: GREY }}>formula {signed(plan.formulaUp / 100)}</span></> : null}
                 {plan.limit != null ? <span role="alert" style={{ color: "#8A5A00", width: "100%" }}>Closest possible: {signed(plan.limit / 100)}. A state cannot go below the same period last year, or above what the other states can give up.</span> : null}

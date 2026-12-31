@@ -124,7 +124,9 @@ test("a picked state has a full-year increase to set; all states has none", () =
   assert.match(h, /Full-year increase %/);
   assert.match(h, new RegExp(`value="${rows.CA.formulaUp.toFixed(1)}"`));
   assert.doesNotMatch(h, /Use formula|Set by hand/);
-  assert.doesNotMatch(goals(view(null)), /Full-year increase %/);
+  // a slider beside the typed box, showing the same figure
+  assert.match(h, new RegExp(`<input[^>]*type="range"[^>]*value="${rows.CA.formulaUp.toFixed(1)}"`));
+  assert.doesNotMatch(goals(view(null)), /Full-year increase %|type="range"/);
 });
 
 test("a state set by hand says so, shows the move as its own card, and the parts still add up", () => {

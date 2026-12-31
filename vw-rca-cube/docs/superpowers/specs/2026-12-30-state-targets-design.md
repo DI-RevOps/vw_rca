@@ -19,7 +19,7 @@ Splits the company plan across the US states and lets the planner's own tree sho
 - Prices are the company's average per product.
 
 ## Setting one state by hand
-The user sets a state's full-year increase on its 2026 pace (`stateUp` in the plan).
+The user sets a state's full-year increase on its 2026 pace (`stateUp` in the plan), by slider or by typing it. A slider drag counts on release. The growth target above can be typed too (0 to 50%).
 
 - The other US states take the difference in proportion to their formula extra, so the US and company totals stay put. New York, "US, no state or territory" and International do not move.
 - A state cannot go below what it made in the same period last year, or above what the other states can give up. The page shows the closest possible figure.

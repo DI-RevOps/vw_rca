@@ -13,9 +13,12 @@ import rawTemplate from "./growthplan/template.html?raw";
 
 /** Goals by state goes above the tree; the generated markup stays untouched. */
 const TREE = '  <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:28px;">';
-const template = rawTemplate.replace(TREE, m => `<div data-slot="stateGoals"></div>${m}`);
+/** The growth target's figure becomes a box to type it in, beside the planner's slider. */
+const GROWTH = /(<span [^>]*>)\{\{ growthLabel \}\}<\/span>/;
+const BOX = '<input type="number" aria-label="Growth target %" min="0" max="50" step="0.5" value="{{ growth }}" sc-camel-on-change="{{ onTyped }}" style="width:74px;font:inherit;color:inherit;text-align:right;padding:2px 4px;border:1px solid #161616;">%</span>';
+const template = rawTemplate.replace(TREE, m => `<div data-slot="stateGoals"></div>${m}`).replace(GROWTH, (_, span) => `${span}${BOX}`);
 /** Page parts above the map: always the company's, also while the tree shows a state. */
-const COMPANY_PART = ["planYearLabel", "targetLabel", "headlineNote", "growth", "growthLabel", "onGrowth", "planLabel", "periods", "inputsSummary", "savedLabel", "storeActions",
+const COMPANY_PART = ["planYearLabel", "targetLabel", "headlineNote", "growth", "growthLabel", "onGrowth", "onTyped", "planLabel", "periods", "inputsSummary", "savedLabel", "storeActions",
   "inputsOpen", "onToggleInputs", "inputsToggleLabel", "inputsToggleStyle", "inputGroups", "annualiseLabel", "annualiseNote", "annualiseStyle", "onToggleAnnualise"];
 
 const PLAN_NAME = "FY2027 plan";
@@ -121,6 +124,8 @@ export function GrowthPlanView() {
     const m = model.current;
     if (!m || !merged) return null;
     const v = m.renderVals();
+    // an empty or half-typed box changes nothing; outside the slider's range takes the nearest end
+    v.onTyped = (e: { target: { value: string } }) => { const g = parseFloat(e.target.value); if (Number.isFinite(g)) m.setInput("growth", Math.min(50, Math.max(0, g))); };
     const named = (saved ?? []).map(s => s.name);
     const act = (label: string, onClick: () => void, o: { primary?: boolean; off?: boolean } = {}) => ({ label, onClick: o.off ? () => {} : onClick, style: btnStyle(!!o.primary, !!o.off) });
     const save = async (n: string) => {
