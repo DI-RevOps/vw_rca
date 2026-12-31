@@ -54,3 +54,35 @@ test("saved levers hold only what was set by hand, and restore onto a fresh plan
   assert.equal(n.state.on.funnel, false);
   press(n, "Q1"); assert.equal(sliders(n), sliders(m), "restored levers count as set by hand");
 });
+
+// The generated solver has its own order values ($550 / $800 / $800); the plan's are the measured ones.
+const priced = () => {
+  const m = new PlannerModel({}), mg = mergePlanData(null);
+  m.applyInputs({ ...mg.inp, m1: 550, m2: 553, m3: 600 }); m.solveTo(0.99);
+  return m;
+};
+
+test("Solve prices new providers' orders at the measured values, and new business still takes its 7%", () => {
+  const m = priced();
+  assert.deepEqual(m.state.med, { o1: 550, o2: 553, o3: 600 });
+  const e = evaluate(m);
+  assert.ok(Math.abs(e.out.funnel.rev / e.gap - 0.07) < 0.002, `new business covers ${e.out.funnel.rev / e.gap}`);
+  covers(m, "measured order values");
+});
+
+test("an order value typed by hand survives Solve", () => {
+  const m = priced();
+  m.setState({ med: { ...m.state.med, o2: 700 } });
+  m.solveTo(0.99);
+  assert.equal(m.state.med.o2, 700);
+  covers(m, "typed order value");
+});
+
+test("a save keeps an order value only if it was typed, so untouched ones follow the data", () => {
+  const m = priced();
+  m.setState({ su: { ...m.state.su, gut: m.state.su.gut + 5 } });
+  assert.ok(m.savedLevers().su, "the moved lever is kept");
+  assert.equal(m.savedLevers().med, undefined);
+  m.setState({ med: { ...m.state.med, o2: 700 } });
+  assert.equal(m.savedLevers().med?.o2, 700);
+});

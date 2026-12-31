@@ -16,7 +16,8 @@ function model(patch: Record<string, any>, qsel = ["q", "q2", "q3", "q4"], basel
   const su: Record<string, number> = {}, bu: Record<string, number> = {};
   for (const k of Object.keys(m.state.su)) { su[k] = d; bu[k] = d; }
   m.state = { ...m.state, u: { bundle: d, products: d }, f: { o1: d, o2: d, o3: d }, su, bu };
-  if (solved) m.solveTo(0.99);
+  // the design file solves on its own order values; the page solves on the plan's (growth-quarters.test.ts)
+  if (solved) { m.setState({ med: { o1: 550, o2: 800, o3: 800 } }); m.solveTo(0.99); }
   return m;
 }
 
