@@ -8,13 +8,12 @@ import { splitPlan, stateModel } from "@/lib/stateSplit";
 import { stateName } from "../../analytics/geoKey";
 import { pw } from "./gatePw";
 import { Template } from "./growthplan/Template";
-import { StateGoals, StateTable, type StateInputs, type StateView } from "./growthplan/StateTargets";
+import { StateGoals, type StateInputs, type StateView } from "./growthplan/StateTargets";
 import rawTemplate from "./growthplan/template.html?raw";
 
-/** The map goes above the tree, the table of all states above the closing "Still to find" box; the generated markup stays untouched. */
+/** Goals by state goes above the tree; the generated markup stays untouched. */
 const TREE = '  <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:28px;">';
-const STILL_TO_FIND = '  <div style="display:flex;justify-content:space-between;gap:24px;margin-top:28px;padding:20px 24px;border:1px dashed #C4C4C4;';
-const template = rawTemplate.replace(TREE, m => `<div data-slot="stateGoals"></div>${m}`).replace(STILL_TO_FIND, m => `<div data-slot="stateTable"></div>${m}`);
+const template = rawTemplate.replace(TREE, m => `<div data-slot="stateGoals"></div>${m}`);
 /** Page parts above the map: always the company's, also while the tree shows a state. */
 const COMPANY_PART = ["planYearLabel", "targetLabel", "headlineNote", "growth", "growthLabel", "onGrowth", "planLabel", "periods", "inputsSummary", "savedLabel", "storeActions",
   "inputsOpen", "onToggleInputs", "inputsToggleLabel", "inputsToggleStyle", "inputGroups", "annualiseLabel", "annualiseNote", "annualiseStyle", "onToggleAnnualise"];
@@ -56,7 +55,6 @@ export function GrowthPlanView() {
   const apply = useCallback((m: PlannerModel, sc: Scenario) => {
     m.applyInputs({ ...merged!.inp, ...scenarioInputs(sc, merged!.source) } as any);
     m.syncPlan({ period: sc.period ?? m.state.period, qsel: sc.qsel?.length ? sc.qsel : m.state.qsel, baseline: (sc.baseline as any) ?? m.state.baseline });
-    m.solveTo(0.99);
   }, [merged]);
 
   useEffect(() => {
@@ -193,7 +191,7 @@ export function GrowthPlanView() {
           The two 2027 launch cards (Gut Origins, Tox Origins) use placeholder volumes and prices until the launch plan is entered in Model inputs.
         </div>
       )}
-      <Template html={template} vals={{ ...treeVals, stateGoals: <StateGoals view={view} err={geo.err} />, stateTable: <StateTable view={view} /> }} />
+      <Template html={template} vals={{ ...treeVals, stateGoals: <StateGoals view={view} err={geo.err} /> }} />
     </div>
   );
 }

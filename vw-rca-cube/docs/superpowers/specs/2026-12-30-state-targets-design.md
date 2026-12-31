@@ -19,6 +19,8 @@ Splits the company plan across the US states and lets the planner's own tree sho
 - Prices are the company's average per product.
 
 ## On the page
+- Order: map beside the picked state's cards, then every state, then its credentials, then the tree.
+- The quarter buttons re-solve the plan (`PlannerModel.syncPlan`), so the split keeps its lever mix.
 - The company plan drives every state. A state's sliders are a try-out: never saved, and they do not change the company plan.
 - The part above the map (target, quarters, Model inputs, saving) is always the company's.
 - **Coverage** is providers ordering in 2026 ÷ providers and prospects in HubSpot. It is not penetration. With Apollo: market = HubSpot providers + Apollo providers not in HubSpot.
@@ -27,7 +29,7 @@ Splits the company plan across the US states and lets the planner's own tree sho
 | Part | File |
 |---|---|
 | Split and the state's planner | `src/lib/stateSplit.ts` |
-| Map, cards and table | `src/pages/growthplan/StateTargets.tsx`, placed through `data-slot` elements by `GrowthPlanView.tsx` |
+| Map, cards and table | `src/pages/growthplan/StateTargets.tsx`, placed above the tree through a `data-slot` element by `GrowthPlanView.tsx` |
 | Volumes, history and funnel by state | `analytics/growthStates.ts` |
 | Funnel cube | `cube/model-vibrant/cubes/state_funnel.yml` (its 2026 dates are fixed) |
 | Checks | `scripts/state-split.test.ts`, `scripts/growth-states-data.test.ts`, `scripts/state-targets-view.test.ts`, `scripts/state-split-reconcile.ts` (live) |
@@ -35,7 +37,7 @@ Splits the company plan across the US states and lets the planner's own tree sho
 ## Known limits
 - States are asked for similar growth percentages, also where 2026 fell. The page shows 2026 against 2025 beside each target.
 - The tree's new-business figures cover the dashboard's current period; the funnel cards cover all of 2026.
-- The planner's quarter buttons reset the sliders to one flat percentage, so the lever mix, and with it the split, differs from the solved full-year plan.
+- A quarter button re-solves the plan, so sliders and tier mix set by hand go back to the solved values.
 - **Signed up** counts new accounts only (`provider_type = 'provider'`). Prospects count as reached, and show as "No credential".
 - A state is the provider's, not the patient's or the collection site's.
 - State rows read live data while Overview reads a daily rollup, so the two can differ slightly ($1K of $116.2M on 2026-12-31).

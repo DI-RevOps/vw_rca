@@ -7,8 +7,8 @@ import { STATES, stateName } from "../../../analytics/geoKey";
 import type { Funnel, FunnelData, StateData, StateRow } from "../../../analytics/growthStates";
 
 /**
- * Goals by state on the Growth plan page. `StateGoals` is the map, the picked state and its credentials; it sits above the planner's
- * tree, which shows the picked state. `StateTable` lists every state under the tree. The split itself is src/lib/stateSplit.ts.
+ * Goals by state on the Growth plan page, above the planner's tree, which shows the picked state: the map beside the picked state's
+ * figures, then every state (`StateTable`) and the picked state's credentials. The split itself is src/lib/stateSplit.ts.
  */
 export type StateInputs = StateData & { funnel: FunnelData | null };
 export type StateView = {
@@ -143,8 +143,7 @@ export function StateGoals({ view, err }: { view: StateView | null; err?: string
     ["New business", plan.funnel, part(plan.funnel, company.funnel), data.funnel ? `${int(f.dormant)} sign-ups never ordered; ${int(f.ordering - f.ordering3)} providers have 1–2 orders` : ""],
     [plan.open < -0.5 ? "Covered beyond the extra" : "Still to find", plan.open, "", ""],
   ];
-  const biggest = Math.max(1, ...levers.map(l => l[1]));
-  const creds = Object.entries(sel.creds).sort((a, b) => Number(a[0] === "Unknown") - Number(b[0] === "Unknown") || b[1].dormant - a[1].dormant || b[1].ordering - a[1].ordering);
+    const creds = Object.entries(sel.creds).sort((a, b) => Number(a[0] === "Unknown") - Number(b[0] === "Unknown") || b[1].dormant - a[1].dormant || b[1].ordering - a[1].ordering);
   const most = (k: keyof Funnel) => Math.max(1, ...creds.map(([, x]) => x[k]));
   const first = callFirst(sel).slice(0, 2);
 
@@ -166,7 +165,7 @@ export function StateGoals({ view, err }: { view: StateView | null; err?: string
 
       {/* both columns stretch to the same height; the map takes the spare room */}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 16, marginTop: 16, alignItems: "stretch" }}>
-        <div style={{ flex: "3 1 560px", minWidth: 0, display: "flex", flexDirection: "column", gap: 14 }}>
+        <div style={{ flex: "1 1 520px", minWidth: 0, display: "flex", flexDirection: "column", gap: 14 }}>
           <div style={{ ...box, flex: 1, display: "flex", flexDirection: "column" }}>
             <div style={{ display: "flex", flexWrap: "wrap" }} role="group" aria-label="Colour the map by">
               {COLOURS.map(([k, n]) => <button key={k} type="button" aria-pressed={by === k} onClick={() => setBy(k)} style={{ ...button(by === k), marginRight: -1 }}>{n(when)}</button>)}
@@ -188,8 +187,49 @@ export function StateGoals({ view, err }: { view: StateView | null; err?: string
               {tip ? <><b>{stateName(tip.code)}</b> · target {usd(tip.plan.target)} · extra {plus(tip.plan.extra)} ({share(ratio(tip.plan.extra, tip.plan.start))}) · 2026 vs 2025 {maybe(change(tip.past.r26, tip.past.r25), signed)}</> : <span style={{ color: GREY }}>Hover for a summary. Click a state to see its plan; click it again for all states.</span>}
             </div>
           </div>
-          {data.funnel ? (
-            <div style={box}>
+        </div>
+
+        <aside aria-label={`${name} detail`} style={{ flex: "1 1 520px", minWidth: 0, display: "flex", flexDirection: "column", gap: 14 }}>
+          <div style={{ ...box, border: `1px solid ${INK}` }}>
+            <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-end", gap: 16 }}>
+              <div>
+                <div style={{ fontSize: 22, fontWeight: 600 }}>{name}</div>
+                <div style={{ fontSize: 12, color: GREY, marginTop: 6 }}>Target for {when}</div>
+                <div style={{ fontSize: 34, fontWeight: 600, letterSpacing: "-0.02em", color: BLUE }}>{usd(plan.target)}</div>
+              </div>
+              <div style={{ display: "flex", gap: 22, paddingBottom: 6 }}>
+                {[["2026 pace", usd(plan.start)], ["Extra", plus(plan.extra)], ["Increase", maybe(ratio(plan.extra, plan.start), signed)]].map(([n, v]) => (
+                  <div key={n}><div style={{ fontSize: 11, color: GREY }}>{n}</div><div style={{ fontSize: 18, fontWeight: 600 }}>{v}</div></div>
+                ))}
+              </div>
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8, borderTop: `1px solid ${LINE}`, paddingTop: 10, marginTop: 8, fontSize: 12, color: GREY }}>
+              <span>{pct(ratio(plan.extra, company.extra) ?? 0)} of the company’s extra{picked ? `, number ${rank} of ${states.length} states` : ""}.</span>
+              {first.length ? <span style={{ display: "flex", alignItems: "center", gap: 6 }}>Call first {first.map(c => <b key={c} style={{ color: BLUE, background: PALE, padding: "3px 9px", borderRadius: 2 }}>{c}</b>)}</span> : null}
+            </div>
+          </div>
+          {picked === "NY" ? (
+            <div style={{ background: "#FEF9E9", border: "1px solid #F1B669", padding: "10px 12px", fontSize: 12, lineHeight: 1.45 }}>
+              <b>The permit covers Gut Zoomer New York only.</b> Growth is asked of standalone Gut and new business; the other states take the rest. Gut Zoomer New York alone made {usd(data.nyGutOnly)} of New York’s {usd(past.r26)} so far in 2026: the other tests are at risk until compliance confirms them.
+            </div>
+          ) : null}
+          {tiles(`Where the extra ${plus(plan.extra)} comes from`, levers.map(([n, v, of, note]): [string, string, string] => [n, usd(v), note || of]), 4)}
+          {tiles("2026 at a glance", [
+            ["Sign-ups", data.funnel ? int(f.new_accounts) : "—", data.funnel ? "accounts opened" : "funnel not available"],
+            ["Conversion", data.funnel ? share(conversion(f)) : "—", data.funnel ? `${int(f.signed_ordered)} of them ordered` : ""],
+            ["Ordering", data.funnel ? int(f.ordering) : "—", data.funnel ? `${int(f.ordering3)} with 3+ orders` : ""],
+            ["Revenue vs 2025", maybe(change(past.r26, past.r25), signed), `fourth quarter ${maybe(change(past.q4Now, past.q4Last), signed)}`],
+            ["Patient traffic", maybe(change(past.n26, past.n25), signed), `${int(past.n26)} orders`],
+            ["Existing providers", maybe(change(past.kept, past.r25), signed), "spend of 2025’s providers"],
+          ], 3)}
+          {data.funnel ? null : <div style={{ ...box, fontSize: 12, color: GREY }}>The provider funnel is not available: its data could not be read from Cube.</div>}
+        </aside>
+      </div>
+
+      <StateTable view={view} />
+
+      {data.funnel ? (
+        <div style={{ ...box, marginTop: 16 }}>
               <div style={label}>{name} by credential, most sign-ups to activate first</div>
               <div style={{ overflowX: "auto", marginTop: 8 }}>
                 <table aria-label="Credentials" style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
@@ -213,53 +253,7 @@ export function StateGoals({ view, err }: { view: StateView | null; err?: string
                 </table>
               </div>
             </div>
-          ) : null}
-        </div>
-
-        <aside aria-label={`${name} detail`} style={{ flex: "2 1 360px", minWidth: 0, display: "flex", flexDirection: "column", gap: 14 }}>
-          <div style={{ ...box, border: `1px solid ${INK}` }}>
-            <div style={{ fontSize: 22, fontWeight: 600 }}>{name}</div>
-            <div style={{ fontSize: 12, color: GREY, marginTop: 8 }}>Target for {when}</div>
-            <div style={{ fontSize: 34, fontWeight: 600, letterSpacing: "-0.02em", color: BLUE }}>{usd(plan.target)}</div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 8, marginTop: 8, borderTop: `1px solid ${LINE}`, paddingTop: 10 }}>
-              {[["2026 pace", usd(plan.start)], ["Extra", plus(plan.extra)], ["Increase", maybe(ratio(plan.extra, plan.start), signed)]].map(([n, v]) => (
-                <div key={n}><div style={{ fontSize: 11, color: GREY }}>{n}</div><div style={{ fontSize: 18, fontWeight: 600 }}>{v}</div></div>
-              ))}
-            </div>
-            <div style={{ fontSize: 12, color: GREY, marginTop: 8 }}>{pct(ratio(plan.extra, company.extra) ?? 0)} of the company’s extra{picked ? `, number ${rank} of ${states.length} states` : ""}.</div>
-            {first.length ? <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 8, fontSize: 12, color: GREY }}>Call first {first.map(c => <b key={c} style={{ color: BLUE, background: PALE, padding: "3px 9px", borderRadius: 2 }}>{c}</b>)}</div> : null}
-          </div>
-          {picked === "NY" ? (
-            <div style={{ background: "#FEF9E9", border: "1px solid #F1B669", padding: "10px 12px", fontSize: 12, lineHeight: 1.45 }}>
-              <b>The permit covers Gut Zoomer New York only.</b> Growth is asked of standalone Gut and new business; the other states take the rest. Gut Zoomer New York alone made {usd(data.nyGutOnly)} of New York’s {usd(past.r26)} so far in 2026: the other tests are at risk until compliance confirms them.
-            </div>
-          ) : null}
-          <div style={{ display: "flex", flexDirection: "column", flex: "1 0 auto" }}>
-            <div style={{ ...label, margin: "0 0 6px" }}>Where the extra {plus(plan.extra)} comes from</div>
-            <div style={{ ...box, padding: "12px 14px", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 9, flex: 1 }}>
-              {levers.map(([n, v, of, note]) => (
-                <div key={n}>
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 12.5 }}><span>{n} <span style={{ color: GREY, fontSize: 11 }}>{of}</span></span><b style={mono}>{usd(v)}</b></div>
-                  {track(v / biggest)}
-                  {note ? <div style={{ fontSize: 11, color: GREY }}>{note}</div> : null}
-                </div>
-              ))}
-            </div>
-          </div>
-          {data.funnel ? tiles("2026 funnel", [
-            ["New sign-ups", int(f.new_accounts), "accounts opened in 2026"],
-            ["Conversion", share(conversion(f)), `${int(f.signed_ordered)} of them ordered`],
-            ["Ordering", int(f.ordering), `${int(f.ordering3)} with 3+ orders`],
-            ["Reached", int(f.reached), "had a call or meeting"],
-          ]) : <div style={{ ...box, fontSize: 12, color: GREY }}>The provider funnel is not available: its data could not be read from Cube.</div>}
-          {tiles("2026 against 2025, same dates", [
-            ["Revenue", maybe(change(past.r26, past.r25), signed), `fourth quarter ${maybe(change(past.q4Now, past.q4Last), signed)}`],
-            ["Patient traffic", maybe(change(past.n26, past.n25), signed), `${int(past.n26)} orders`],
-            ["Existing providers", maybe(change(past.kept, past.r25), signed), "spend of 2025’s providers"],
-            ["New and returning", usd(past.r26 - past.kept), "from providers with no order in 2025’s dates"],
-          ])}
-        </aside>
-      </div>
+      ) : null}
 
       <div style={{ ...box, marginTop: 16, padding: "12px 18px", background: picked ? PALE : "#FFFFFF", display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12 }} aria-live="polite">
         <div style={{ fontSize: 14 }}>
@@ -308,12 +302,12 @@ export function StateTable({ view }: { view: StateView | null }) {
   const small: CSSProperties = { padding: "6px 5px", textAlign: "right", whiteSpace: "nowrap", borderBottom: `1px solid ${LINE}` };
   const pinned: CSSProperties = { position: "sticky", left: 0, background: "inherit", textAlign: "left" };
   return (
-    <section style={{ ...box, marginTop: 28 }} aria-label="All states">
+    <section style={{ ...box, marginTop: 16 }} aria-label="All states">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
         <div style={{ fontSize: 18, fontWeight: 600 }}>All states, {when}</div>
         <button type="button" onClick={download} style={button()}>Download CSV</button>
       </div>
-      <div style={{ overflow: "auto", maxHeight: 560, marginTop: 8 }}>
+      <div style={{ overflow: "auto", maxHeight: 420, marginTop: 8 }}>
         <table aria-label="All states" style={{ width: "100%", borderCollapse: "separate", borderSpacing: 0, fontSize: 11.5 }}>
           <thead style={{ position: "sticky", top: 0, background: "#FFFFFF", zIndex: 1 }}>
             <tr>
@@ -350,8 +344,9 @@ export function StateTable({ view }: { view: StateView | null }) {
           </tfoot>
         </table>
       </div>
-      <div style={{ ...label, margin: "14px 0 4px" }}>How to read this</div>
-      <ul style={{ fontSize: 11.5, color: GREY, lineHeight: 1.6, margin: 0, padding: "0 0 0 16px", listStyle: "disc", maxWidth: 900 }}>
+      <details style={{ marginTop: 10 }}>
+      <summary style={{ ...label, cursor: "pointer" }}>How to read this</summary>
+      <ul style={{ fontSize: 11.5, color: GREY, lineHeight: 1.6, margin: 0, padding: "6px 0 0 16px", listStyle: "disc", maxWidth: 900 }}>
         <li>A state’s extra is the company’s dollars for each lever times the state’s 2026 share of that lever: its bundled orders, its standalone orders by product, and its sign-ups and first three orders.</li>
         <li>Target is the state’s 2026 pace plus its extra. The states, the no-state row and international add up to the company plan above.</li>
         <li>States are asked for similar growth because past growth does not tell which states grow next; compare each with its 2026 against 2025.</li>
@@ -361,6 +356,7 @@ export function StateTable({ view }: { view: StateView | null }) {
         <li>A state is the provider’s, not the patient’s. Sign-ups are accounts opened in 2026; reached means a call or meeting in 2026.</li>
         <li>The tree’s new-business figures cover the dashboard’s current period (the days shown on that card), so its sign-ups and conversion differ from the full-2026 figures here.</li>
       </ul>
+      </details>
     </section>
   );
 }

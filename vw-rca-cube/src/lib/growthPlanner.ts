@@ -31,7 +31,13 @@ export interface PlannerModel {
   compute(inp: PlanInputs, eff: { days: number; weekdays: number }, perDay: boolean, ov?: any): any;
   renderVals(): Record<string, any>;
 }
-export class PlannerModel extends (core.Component as new (props: any) => any) {}
+export class PlannerModel extends (core.Component as new (props: any) => any) {
+  /** Picking quarters or a comparison keeps a solved plan: the planner alone would put every slider on one flat rate. */
+  syncPlan(next: Partial<PlannerState>) {
+    super.syncPlan(next);
+    this.solveTo(0.99);
+  }
+}
 
 export const DEFAULTS = core.DEFAULTS as PlanInputs;
 export const PRODUCTS = core.PRODUCTS as Product[];

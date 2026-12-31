@@ -46,10 +46,15 @@ const money = (s: string) => {
 const near = (a: number, b: number, tol: number, what: string) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} != ${b}`);
 const total = (xs: number[]) => xs.reduce((t, x) => t + x, 0);
 
-test("map and credentials sit left, the state's cards right, then the line that introduces the tree", () => {
+test("map left, the state's cards right, then the state list, credentials and the line that introduces the tree", () => {
   const h = goals(view("CA"));
-  const at = ["Company target", "Colour the map by", '<table aria-label="Credentials"', 'aria-label="California detail"', "2026 funnel", "2026 against 2025", "The tree below shows California"].map(n => h.indexOf(n));
+  const at = ["Company target", "Colour the map by", 'aria-label="California detail"', '<table aria-label="All states"', '<table aria-label="Credentials"', "The tree below shows California"].map(n => h.indexOf(n));
   assert.ok(at.every((v, i) => v > (at[i - 1] ?? -1)), String(at));
+});
+
+test("the right side holds the main figures as cards", () => {
+  const t = panel(view("CA")).split('<table aria-label="All states"')[0];
+  for (const n of ["Bundles", "Standalone products", "New business", "Sign-ups", "Conversion", "Ordering", "Revenue vs 2025", "Patient traffic", "Existing providers"]) assert.ok(t.includes(`|${n}|`), n);
 });
 
 test("US and international targets add up to the company's", () => {
@@ -62,13 +67,13 @@ test("a state's four parts add up to its extra, and pace plus extra is its targe
   const t = panel(view("CA")), row = rows.CA;
   near(money(t.split("Target for 2027|")[1]), row.target, 1e4, "target");
   near(money(t.split("|Extra|")[1]), row.extra, 1e3, "extra");
-  const levers = t.split("comes from|")[1].split("2026 funnel")[0];
+  const levers = t.split("comes from|")[1].split("2026 at a glance")[0];
   near(total([...levers.matchAll(/\|(−?\$[\d.]+[MK]?)\|/g)].map(m => money(m[1]))), row.extra, 3e3, "levers");
 });
 
 test("levers that cover more than the extra are not called still to find", () => {
   const over = { ...rows, CA: { ...rows.CA, open: -5e4 } };
-  assert.match(panel(view("CA", { rows: over })), /Covered beyond the extra \|−\$50K/);
+  assert.match(panel(view("CA", { rows: over })), /Covered beyond the extra\|−\$50K/);
   assert.doesNotMatch(panel(view("CA", { rows: over })), /Still to find/);
 });
 
