@@ -9,14 +9,12 @@ export type Source = "data" | "default";
 export type Merged = { inp: PlanInputs; source: Record<string, Source>; missing: string[]; unmapped: string[]; asOf: string | null };
 
 /** The page's starting plan: plan year 2027 on a 2026 base, annualised from the year so far, 20% growth (the planner's own target). */
-/** State targets: US share of the target (%), weight on potential against current size (%), and whether New York's other tests stay in the plan. */
-export const GEO_DEFAULTS = { geo_us: 94, geo_mix: 50, geo_ny: true } as const;
 export const FY_PLAN = { baseYear: 2026, planYear: 2027, annualise: true, growth: 20 } as const;
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export function mergePlanData(data: PlanData | null | undefined): Merged {
-  const inp: PlanInputs = { ...DEFAULTS, ...FY_PLAN, ...GEO_DEFAULTS };
+  const inp: PlanInputs = { ...DEFAULTS, ...FY_PLAN };
   const source: Record<string, Source> = {};
   for (const k of Object.keys(inp)) source[k] = "default";
   const set = (k: string, v: number | string, from: Source = "data") => { inp[k] = v; source[k] = from; };

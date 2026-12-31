@@ -142,3 +142,6 @@ export function geoKeyOf(r: { state: string; country: string }): {
   };
 }
 
+/** The 50 states and DC. Territories are not in it. */
+export const STATES: string[] = Object.keys(US_STATE).filter(c => c !== "PR" && c !== "VI");
+export const stateName = (code: string): string => US_STATE[code] ?? code;
