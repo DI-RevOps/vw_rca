@@ -28,3 +28,12 @@ test("buildStateData: a deeper provider's extra value, and New York's Gut share"
   const e = buildStateData({ ...args, last: [], now: [], q4Last: [], q4Now: [], nyFams: [] });
   assert.equal(e.deepenValue, 0); assert.equal(e.ny.gutShare, 0); assert.equal(e.states[0].top5, 0);
 });
+
+test("funnel counts outside the 50 states and DC are kept together as OTHER, so the totals lose nobody", async () => {
+  const { funnelByState } = await import("../analytics/growthStates.ts");
+  const row = (state: string, credential: string, reached: number) => ({ "state_funnel.state": state, "state_funnel.credential": credential, "state_funnel.reached": reached });
+  const out = funnelByState([row("CA", "NP", 5), row("PR", "NP", 2), row("", "NP", 1), row("", "Unknown", 4)]);
+  assert.equal(out.CA.NP.reached, 5);
+  assert.equal(out.OTHER.NP.reached, 3);
+  assert.equal(out.OTHER.Unknown.reached, 4);
+});

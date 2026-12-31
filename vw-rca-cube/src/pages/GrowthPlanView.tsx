@@ -3,7 +3,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "@/lib/api";
 import { useRcaAction } from "@/lib/rca";
 import { editedInputs, mergePlanData, scenarioInputs, type Merged } from "@/lib/growthPlanData";
-import { PlannerModel, evaluate } from "@/lib/growthPlanner";
+import { PlannerModel, QS, evaluate, planOf } from "@/lib/growthPlanner";
 import { pw } from "./gatePw";
 import { Template } from "./growthplan/Template";
 import { StateTargets, type StateInputs } from "./growthplan/StateTargets";
@@ -127,11 +127,12 @@ export function GrowthPlanView() {
     ];
     const when = loaded ? saved?.find(x => x.name === loaded) : null;
     v.savedLabel = `${when ? `${loaded} · saved ${when.savedBy ?? "by the team"} ${new Date(when.savedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "Dashboard data"} · ${measured} inputs measured from the data (● in Model inputs)${edited.length ? `, ${edited.length} changed by hand` : ""}, the rest are the planner’s own${note ? ` · ${note}` : ""}`;
-    const e = evaluate(m), inp = m.state.inp, fullTarget = e.pl.baseFull * (1 + inp.growth / 100);
+    // The state section starts from the planner's own full-year figures, so its extra is the planner's "Growth required".
+    const e = evaluate(m), inp = m.state.inp, full = planOf(inp, e.fr, m.state.baseline, { ...m.state, qsel: QS });
     v.stateTargets = (
       <StateTargets
-        data={geo.data} err={geo.err} baseFull={e.pl.baseFull} target={fullTarget}
-        part={fullTarget > 0 ? e.pl.pTarget / fullTarget : 1} period={e.p.label}
+        data={geo.data} err={geo.err} baseFull={full.base} target={full.pTarget}
+        part={full.pTarget > 0 ? e.pl.pTarget / full.pTarget : 1} basePart={full.base > 0 ? e.pl.base / full.base : 1} period={e.p.label}
         us={inp.geo_us} mix={inp.geo_mix} ny={inp.geo_ny} set={(k, x) => m.setInput(k, x)}
       />
     );

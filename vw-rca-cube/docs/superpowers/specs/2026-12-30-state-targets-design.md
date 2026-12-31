@@ -31,6 +31,8 @@ Small states are pulled toward the US average. **Stretch** is US growth that no 
 
 **Signed up** is new accounts only (`provider_type = 'provider'`): some HubSpot-only prospects carry a sign-up date too. Prospects still count as reached, and show on the page as "No credential".
 
+**Starting point and extra** come from the planner itself (`planOf`, picked quarters), so a state's extra adds up to the planner's "Growth required". The split is made on full-year figures and then scaled to the quarters. Funnel counts outside the 50 states and DC are kept under `OTHER` and shown as "US, no state or territory".
+
 ## Known limits
 - **Potential did not predict growth.** Built from 2025 data, its rank correlation with 2026 growth across 35 states was −0.13. It shows where there is room.
 - TAM and SAM cover 16 professions; dentists, pharmacists, physical therapists and nurses below NP are left out. SAM is a cash-pay proxy (does not bill Medicare) and probably too large.

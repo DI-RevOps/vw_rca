@@ -84,16 +84,19 @@ async function revenueFor(end: string): Promise<StateData> {
     nyFams: fams.map(r => ({ fam: String(r["fact_order_tests_enriched[product_family]"] ?? ""), n: num(r, "n"), rev: num(r, "rev") })) });
 }
 
-async function funnelRows(): Promise<FunnelData> {
-  const rows = await load({ measures: FUNNEL_KEYS.map(k => `state_funnel.${k}`), dimensions: ["state_funnel.state", "state_funnel.credential"] });
+/** Cube rows by state and credential. Territories and blank states are added up under OTHER, so the page's totals lose nobody. */
+export function funnelByState(rows: Array<Record<string, unknown>>): FunnelData {
   const out: FunnelData = {};
   for (const r of rows) {
-    const st = String(r["state_funnel.state"] ?? "");
-    if (!MARKET[st]) continue;
-    (out[st] ??= {})[String(r["state_funnel.credential"])] = Object.fromEntries(FUNNEL_KEYS.map(k => [k, Number(r[`state_funnel.${k}`] ?? 0)])) as Funnel;
+    const code = String(r["state_funnel.state"] ?? ""), st = MARKET[code] ? code : "OTHER", cred = String(r["state_funnel.credential"]);
+    const sum = (out[st] ??= {})[cred];
+    out[st][cred] = Object.fromEntries(FUNNEL_KEYS.map(k => [k, (sum?.[k] ?? 0) + Number(r[`state_funnel.${k}`] ?? 0)])) as Funnel;
   }
   return out;
 }
+
+const funnelRows = async (): Promise<FunnelData> =>
+  funnelByState(await load({ measures: FUNNEL_KEYS.map(k => `state_funnel.${k}`), dimensions: ["state_funnel.state", "state_funnel.credential"] }));
 
 async function cached<V>(ctx: any, key: string, make: () => Promise<V>): Promise<V> {
   const hit: string | null = await ctx.runQuery(internal.ingest.getCache, { key });
@@ -113,7 +116,7 @@ export const inputs = gatedAction({
     const [data, funnel] = await Promise.all([
       cached(ctx, `gstates1|${end}|${today}`, () => revenueFor(end)),
       // not cached when it fails, so the page picks the cube up as soon as it is live
-      cached(ctx, `gstatefunnel2|${today}`, funnelRows).catch(e => { console.error("state_funnel not available:", e?.message ?? e); return null; }),
+      cached(ctx, `gstatefunnel3|${today}`, funnelRows).catch(e => { console.error("state_funnel not available:", e?.message ?? e); return null; }),
     ]);
     return { ...data, funnel };
   },
