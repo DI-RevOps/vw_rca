@@ -48,7 +48,7 @@ type Row = StateGoal & {
 const LEVERS = [["keep", "Keep more of last year's spend"], ["deepen", "Move 1–2 order providers to 3+"], ["activate", "Start sign-ups who never ordered"], ["expand", "Win new practices"]] as const;
 type Column = { k: string; head: string; group: string; get: (r: Row) => number; fmt: (v: number) => string; funnel?: (f: Funnel) => number };
 
-/** A titled group of small figures: name, number, one short line. Stretches to the height of its neighbours. */
+/** A titled group of small figures: name, number, one short line. Takes its share of any spare height. */
 const tiles = (title: string, items: Array<[string, string, string]>, columns = "repeat(2,minmax(0,1fr))") => (
   <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0 }}>
     <div style={{ ...label, margin: "0 0 6px" }}>{title}</div>
@@ -64,12 +64,13 @@ const tiles = (title: string, items: Array<[string, string, string]>, columns = 
   </div>
 );
 
-/** A figure with a thin bar under it, scaled to the largest in its column. */
-const bar = (value: string, of: number) => (
-  <div style={{ minWidth: 56 }}>
-    <div>{value}</div>
-    <div style={{ height: 4, background: PALE, marginTop: 3 }}><div style={{ height: 4, width: `${Math.min(1, Math.max(0, of)) * 100}%`, background: BLUE, marginLeft: "auto" }} /></div>
-  </div>
+/** A credential table cell: the figure, a thin bar for its size against the column's largest, and a second figure under it. */
+const cred = (value: ReactNode, note = "", of?: number) => (
+  <td style={{ padding: "8px 8px", textAlign: "right", verticalAlign: "top", whiteSpace: "nowrap", borderBottom: `1px solid ${LINE}` }}>
+    <div style={{ fontWeight: 600 }}>{value}</div>
+    {of == null ? null : <div style={{ height: 4, background: PALE, margin: "3px 0" }}><div style={{ height: 4, width: `${Math.min(1, Math.max(0, of)) * 100}%`, background: BLUE, marginLeft: "auto" }} /></div>}
+    {note ? <div style={{ fontSize: 10.5, color: GREY }}>{note}</div> : null}
+  </td>
 );
 
 export function StateTargets({ data, err, baseFull, target, part, basePart, period, us, mix, ny, set }: {
@@ -190,8 +191,14 @@ export function StateTargets({ data, err, baseFull, target, part, basePart, peri
     <button key={key} type="button" aria-pressed={on} onClick={click}
       style={{ ...mono, fontSize: 10, padding: "7px 11px", border: `1px solid ${INK}`, marginRight: -1, background: on ? INK : "#FFFFFF", color: on ? "#FFFFFF" : INK, cursor: "pointer" }}>{name}</button>
   );
-  const toMake = (name: string, sum: number, start: number): [string, string, string] =>
-    [name, usd(sum), `${plus(sum - start)} extra${start > 0 ? ` (${signed(sum / start - 1)})` : ""} on ${usd(start)}`];
+  const stat = (name: string, value: string, note: string) => (
+    <div>
+      <div style={label}>{name}</div>
+      <div style={{ fontSize: 26, fontWeight: 600, letterSpacing: "-0.02em", margin: "6px 0 2px" }}>{value}</div>
+      <div style={{ fontSize: 11.5, color: GREY, lineHeight: 1.35 }}>{note}</div>
+    </div>
+  );
+  const against = (sum: number, start: number) => `${plus(sum - start)} extra${start > 0 ? ` (${signed(sum / start - 1)})` : ""} on ${usd(start)}`;
 
   // Credentials with a funnel but no registry market (mainly prospects with none recorded) get a row too, so the rows add up.
   const f = sel.funnel, market = MARKET[sel.code];
@@ -208,48 +215,95 @@ export function StateTargets({ data, err, baseFull, target, part, basePart, peri
   const rest = sel.extra - sel.found;
 
   const td: CSSProperties = { padding: "8px 8px", textAlign: "right", whiteSpace: "nowrap", borderBottom: `1px solid ${LINE}` };
-  const th: CSSProperties = { ...td, ...label, letterSpacing: 0, verticalAlign: "bottom" };
+  const th: CSSProperties = { ...td, ...label, letterSpacing: 0, verticalAlign: "bottom", whiteSpace: "normal" };
   const groupHead: CSSProperties = { ...th, textAlign: "center", color: BLUE, borderBottom: `2px solid ${PALE}` };
   const small: CSSProperties = { padding: "6px 5px", textAlign: "right", whiteSpace: "nowrap", borderBottom: `1px solid ${LINE}` };
   const pinned: CSSProperties = { position: "sticky", left: 0, background: "inherit", textAlign: "left" };
 
   return shell(
     <>
-      {tiles(`Total to make, ${when}`, [
-        toMake("All company", target * part, baseFull * basePart), toMake("United States", usSum, usStart), toMake("International", intl.sum, intl.start),
-      ], "repeat(auto-fit,minmax(230px,1fr))")}
-      <div style={{ marginTop: 14 }}>
-        {tiles(`Where the US extra can come from, ${when}`, [
-          ["Covered by the levers", usd(covered), `of ${usd(found)} potential; the rest is in states that need less`],
-          ["Not explained yet", usd(usSum - usStart - covered), "extra that no lever accounts for"],
-        ], "repeat(auto-fit,minmax(230px,1fr))")}
-      </div>
-      <div style={{ ...box, marginTop: 8, display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(230px,1fr))", gap: 24 }}>
-        {slider("US share of target", `${us}%`, us, 80, 100, "geo_us")}
-        {slider("Split by size / potential", `${100 - mix} / ${mix}`, mix, 0, 100, "geo_mix")}
+      <div style={{ ...box, border: `1px solid ${INK}` }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 20 }}>
+          {stat("US goal", usd(usSum), against(usSum, usStart))}
+          {stat("International goal", usd(intl.sum), against(intl.sum, intl.start))}
+          {stat("US potential found", usd(found), `${usd(covered)} of it counts towards the extra`)}
+          {stat("Stretch", usd(usSum - usStart - covered), "US extra no lever explains")}
+          <div style={{ display: "grid", gap: 12 }}>
+            {slider("US share of target", `${us}%`, us, 80, 100, "geo_us")}
+            {slider("Split by size / potential", `${100 - mix} / ${mix}`, mix, 0, 100, "geo_mix")}
+          </div>
+        </div>
+        <div style={{ fontSize: 12, color: GREY, borderTop: `1px solid ${LINE}`, marginTop: 14, paddingTop: 10 }}>
+          {`All company, ${when}: ${usd(target * part)} to make, ${plus(target * part - baseFull * basePart)} extra (${signed((target * part) / (baseFull * basePart) - 1)}) on ${usd(baseFull * basePart)}. The extra equals the planner’s “Growth required”.`}
+        </div>
       </div>
 
       {/* map and the picked state: both columns stretch to the same height */}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 16, marginTop: 16, alignItems: "stretch" }}>
-        <div style={{ ...box, flex: "3 1 520px", minWidth: 0, display: "flex", flexDirection: "column" }}>
-          <div style={{ display: "flex", flexWrap: "wrap" }} role="group" aria-label="Colour the map by">
-            {COLOURS.map(([k, n]) => tab(k, n, by === k, () => setBy(k)))}
+        <div style={{ flex: "3 1 560px", minWidth: 0, display: "flex", flexDirection: "column", gap: 14 }}>
+          <div style={{ ...box, flex: 1, display: "flex", flexDirection: "column" }}>
+            <div style={{ display: "flex", flexWrap: "wrap" }} role="group" aria-label="Colour the map by">
+              {COLOURS.map(([k, n]) => tab(k, n, by === k, () => setBy(k)))}
+            </div>
+            <div style={{ flex: 1, position: "relative", minHeight: 380, margin: "10px 0" }}>
+              <svg viewBox="0 0 860 500" role="img" aria-label={`US map coloured by ${colourName}. The table below holds the same figures.`} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
+                {/* the picked state is drawn last so its outline is not covered */}
+                {[...shapes].sort((a, b) => Number(a.code === picked) - Number(b.code === picked)).map(s => {
+                  const r = rows.find(x => x.code === s.code)!;
+                  return <path key={s.code} d={s.d} fill={fill(valueOf(r))} stroke={s.code === picked ? INK : "#FFFFFF"} strokeWidth={s.code === picked ? 2.4 : 1} style={{ cursor: "pointer" }}
+                    onMouseEnter={() => setHover(s.code)} onMouseLeave={() => setHover(null)} onClick={() => setPicked(s.code)} />;
+                })}
+              </svg>
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", fontSize: 11, color: GREY }}>
+              {RAMP.map((c, i) => <span key={c} style={{ display: "flex", alignItems: "center", gap: 5 }}><i style={{ width: 14, height: 10, background: c }} />{i === 0 ? `under ${show(cuts[0])}` : `${show(cuts[i - 1])}+`}</span>)}
+            </div>
+            <div style={{ minHeight: 34, marginTop: 10, fontSize: 12, color: INK }} aria-live="polite">
+              {tip ? <><b>{nameOf(tip.code)}</b> · total {usd(tip.sum)} · extra {plus(tip.extra)} ({signed(tip.up)}) · potential {usd(tip.found)} · penetration {pct(tip.pen, 2)} · {int(tip.left)} left out</> : <span style={{ color: GREY }}>Hover for a summary, click a state for its detail.</span>}
+            </div>
           </div>
-          <div style={{ flex: 1, position: "relative", minHeight: 380, margin: "10px 0" }}>
-            <svg viewBox="0 0 860 500" role="img" aria-label={`US map coloured by ${colourName}. The table below holds the same figures.`} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
-              {/* the picked state is drawn last so its outline is not covered */}
-              {[...shapes].sort((a, b) => Number(a.code === picked) - Number(b.code === picked)).map(s => {
-                const r = rows.find(x => x.code === s.code)!;
-                return <path key={s.code} d={s.d} fill={fill(valueOf(r))} stroke={s.code === picked ? INK : "#FFFFFF"} strokeWidth={s.code === picked ? 2.4 : 1} style={{ cursor: "pointer" }}
-                  onMouseEnter={() => setHover(s.code)} onMouseLeave={() => setHover(null)} onClick={() => setPicked(s.code)} />;
-              })}
-            </svg>
-          </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", fontSize: 11, color: GREY }}>
-            {RAMP.map((c, i) => <span key={c} style={{ display: "flex", alignItems: "center", gap: 5 }}><i style={{ width: 14, height: 10, background: c }} />{i === 0 ? `under ${show(cuts[0])}` : `${show(cuts[i - 1])}+`}</span>)}
-          </div>
-          <div style={{ minHeight: 34, marginTop: 10, fontSize: 12, color: INK }} aria-live="polite">
-            {tip ? <><b>{nameOf(tip.code)}</b> · total {usd(tip.sum)} · extra {plus(tip.extra)} ({signed(tip.up)}) · potential {usd(tip.found)} · penetration {pct(tip.pen, 2)} · {int(tip.left)} left out</> : <span style={{ color: GREY }}>Hover for a summary, click a state for its detail.</span>}
+          <div style={box}>
+            <div style={label}>{nameOf(sel.code)} by credential, largest opportunity first</div>
+            <div style={{ overflowX: "auto", marginTop: 8 }}>
+              <table aria-label="Credentials" style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
+                <thead>
+                  <tr>
+                    <th style={{ ...th, textAlign: "left" }} rowSpan={2}>Credential</th>
+                    <th style={groupHead}>Where to go</th>
+                    {data.funnel ? <th style={groupHead} colSpan={3}>2026 funnel</th> : null}
+                    <th style={groupHead} colSpan={2}>Market</th>
+                  </tr>
+                  <tr>{["Providers to add", ...(data.funnel ? ["Sign-ups", "Ordering", "Reached"] : []), "Left out", "SAM"].map(h => <th key={h} style={th}>{h}</th>)}</tr>
+                </thead>
+                <tbody>
+                  {creds.map(x => (
+                    <tr key={x.c} style={{ background: x.add ? "#F7F9FF" : undefined }}>
+                      <td style={{ ...td, textAlign: "left", whiteSpace: "normal", borderLeft: `3px solid ${x.add ? BLUE : "transparent"}` }}><b style={{ fontSize: 13 }}>{credName(x.c)}</b></td>
+                      {cred(x.add ? <span style={{ color: BLUE }}>+{int(x.add)}</span> : "—", x.add ? usd(x.worth) : "", x.add ? x.worth / top.worth : 0)}
+                      {data.funnel ? <>
+                        {cred(int(x.f.new_accounts), x.f.new_accounts > 0 ? `${share(conversion(x.f))} ordered` : "", x.f.new_accounts / top.signed)}
+                        {cred(int(x.f.ordering), x.f.ordering > 0 ? `${int(x.f.ordering3)} with 3+` : "", x.f.ordering / top.ordering)}
+                        {cred(int(x.f.reached), "", x.f.reached / top.reached)}
+                      </> : null}
+                      {cred(x.m ? int(x.left) : "—", x.m ? `${pct(x.pen, 2)} penetration` : "", x.left / top.left)}
+                      {cred(x.m ? int(x.m[1]) : "—", x.m ? `of ${int(x.m[0])} TAM` : "")}
+                    </tr>
+                  ))}
+                  <tr style={{ background: PALE }}>
+                    <td style={{ ...td, textAlign: "left", whiteSpace: "normal", borderLeft: "3px solid transparent" }}><b>All of {nameOf(sel.code)}</b></td>
+                    {cred(`+${int(total(creds, x => x.add))}`, usd(sel.levers.expand * part))}
+                    {data.funnel ? <>
+                      {cred(int(f.new_accounts), f.new_accounts > 0 ? `${share(conversion(f))} ordered` : "")}
+                      {cred(int(f.ordering), `${int(f.ordering3)} with 3+`)}
+                      {cred(int(f.reached))}
+                    </> : null}
+                    {cred(int(sel.left), `${pct(sel.pen, 2)} penetration`)}
+                    {cred(int(sel.sam), `of ${int(sel.tam)} TAM`)}
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div style={{ fontSize: 11, color: GREY, marginTop: 6 }}>Highlighted rows are where to go: the providers needed to match the penetration of the stronger states, and their 2027 revenue as they join through the year.</div>
           </div>
         </div>
 
@@ -275,88 +329,40 @@ export function StateTargets({ data, err, baseFull, target, part, basePart, peri
               <label style={{ display: "flex", gap: 8, marginTop: 8 }}><input type="checkbox" checked={ny} onChange={e => set("geo_ny", e.target.checked)} />Keep the other tests in the plan at 2026’s level (off moves them to other states)</label>
             </div>
           ) : null}
+          <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+            <div style={{ ...label, margin: "0 0 6px" }}>{nameOf(sel.code)} potential, {when}</div>
+            <div style={{ ...box, padding: "12px 14px", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 10, flex: 1 }}>
+              {LEVERS.map(([k, n]) => (
+                <div key={k}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 12 }}><span>{n}</span><b style={mono}>{usd(sel.levers[k] * part)}</b></div>
+                  <div style={{ height: 6, background: PALE, marginTop: 4 }}><div style={{ height: 6, width: `${((sel.levers[k] * part) / biggest) * 100}%`, background: BLUE, borderRadius: "0 3px 3px 0" }} /></div>
+                </div>
+              ))}
+              <div style={{ fontSize: 11.5, color: GREY, borderTop: `1px solid ${LINE}`, paddingTop: 8, display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                <span>Extra needed <b style={{ color: INK }}>{usd(sel.extra)}</b></span>
+                <span>{rest > 0 ? "Still unexplained" : "Room to spare"} <b style={{ color: INK }}>{usd(Math.abs(rest))}</b></span>
+              </div>
+            </div>
+          </div>
           {data.funnel ? tiles("2026 funnel", [
             ["New sign-ups", int(f.new_accounts), "accounts opened in 2026"],
             ["Conversion", share(conversion(f)), `${int(f.signed_ordered)} ordered; ${int(f.signed_ordered3)} with 3+ orders`],
             ["Ordering", int(f.ordering), `existing too; ${int(f.ordering3)} with 3+ orders`],
             ["Reached", int(f.reached), "had a call or meeting"],
           ]) : <div style={{ ...box, flex: 1, fontSize: 12, color: GREY }}>The 2026 funnel is not available yet: its data is not live in Cube. Until it is, the “never ordered” lever counts as zero.</div>}
+          {tiles(`${nameOf(sel.code)} market`, [
+            ["Left out", int(sel.left), "never signed up, of the SAM"],
+            ["Penetration", pct(sel.pen, 2), "of the SAM ordered in 12 months"],
+            ["SAM", int(sel.sam), "not billing Medicare"],
+            ["TAM", int(sel.tam), "providers in professions we sell to"],
+          ])}
+          {tiles(`${nameOf(sel.code)} health`, [
+            ["Against 2025", sel.r25 > 0 ? signed(sel.r26 / sel.r25 - 1) : "—", "revenue, same dates"],
+            ["Fourth quarter", sel.q4 == null ? "—" : signed(sel.q4), "2026 against 2025"],
+            ["Kept", sel.r25 > 0 ? pct(sel.kept / sel.r25) : "—", "2025 customers’ spend this year"],
+            ["Top five", pct(sel.top5), "share held by the largest providers"],
+          ])}
         </aside>
-      </div>
-
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(320px,1fr))", gap: 16, marginTop: 16, alignItems: "stretch" }}>
-        <div style={{ display: "flex", flexDirection: "column" }}>
-          <div style={{ ...label, margin: "0 0 6px" }}>{nameOf(sel.code)} potential, {when}</div>
-          <div style={{ ...box, padding: "12px 14px", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 10, flex: 1 }}>
-            {LEVERS.map(([k, n]) => (
-              <div key={k}>
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 12 }}><span>{n}</span><b style={mono}>{usd(sel.levers[k] * part)}</b></div>
-                <div style={{ height: 6, background: PALE, marginTop: 4 }}><div style={{ height: 6, width: `${((sel.levers[k] * part) / biggest) * 100}%`, background: BLUE, borderRadius: "0 3px 3px 0" }} /></div>
-              </div>
-            ))}
-            <div style={{ fontSize: 11.5, color: GREY, borderTop: `1px solid ${LINE}`, paddingTop: 8, display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-              <span>Extra needed <b style={{ color: INK }}>{usd(sel.extra)}</b></span>
-              <span>{rest > 0 ? "Still unexplained" : "Room to spare"} <b style={{ color: INK }}>{usd(Math.abs(rest))}</b></span>
-            </div>
-          </div>
-        </div>
-        {tiles(`${nameOf(sel.code)} market`, [
-          ["Left out", int(sel.left), "never signed up, of the SAM"],
-          ["Penetration", pct(sel.pen, 2), "of the SAM ordered in 12 months"],
-          ["SAM", int(sel.sam), "not billing Medicare"],
-          ["TAM", int(sel.tam), "providers in professions we sell to"],
-        ])}
-        {tiles(`${nameOf(sel.code)} health`, [
-          ["Against 2025", sel.r25 > 0 ? signed(sel.r26 / sel.r25 - 1) : "—", "revenue, same dates"],
-          ["Fourth quarter", sel.q4 == null ? "—" : signed(sel.q4), "2026 against 2025"],
-          ["Kept", sel.r25 > 0 ? pct(sel.kept / sel.r25) : "—", "2025 customers’ spend this year"],
-          ["Top five", pct(sel.top5), "share held by the largest providers"],
-        ])}
-      </div>
-
-      <div style={{ ...box, marginTop: 16 }}>
-        <div style={label}>{nameOf(sel.code)} by credential, largest opportunity first</div>
-        <div style={{ overflowX: "auto", marginTop: 8 }}>
-          <table aria-label="Credentials" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-            <thead>
-              <tr>
-                <th style={{ ...th, textAlign: "left" }} rowSpan={2}>Credential</th>
-                <th style={groupHead} colSpan={2}>Where to go, {when}</th>
-                {data.funnel ? <th style={groupHead} colSpan={5}>2026 funnel</th> : null}
-                <th style={groupHead} colSpan={4}>Market</th>
-              </tr>
-              <tr>{["Providers to add", "Worth", ...(data.funnel ? ["Sign-ups", "Conversion", "Ordering", "3+ orders", "Reached"] : []), "Left out", "Penetration", "SAM", "TAM"].map(h => <th key={h} style={th}>{h}</th>)}</tr>
-            </thead>
-            <tbody>
-              {creds.map(x => (
-                <tr key={x.c} style={{ background: x.add ? "#F7F9FF" : undefined }}>
-                  <td style={{ ...td, textAlign: "left", borderLeft: `3px solid ${x.add ? BLUE : "transparent"}` }}><b style={{ fontSize: 14 }}>{credName(x.c)}</b></td>
-                  <td style={td}>{x.add ? <b style={{ color: BLUE }}>+{int(x.add)}</b> : "—"}</td>
-                  <td style={td}>{x.add ? bar(usd(x.worth), x.worth / top.worth) : "—"}</td>
-                  {data.funnel ? <>
-                    <td style={td}>{bar(int(x.f.new_accounts), x.f.new_accounts / top.signed)}</td>
-                    <td style={td}>{bar(share(conversion(x.f)), conversion(x.f))}</td>
-                    <td style={td}>{bar(int(x.f.ordering), x.f.ordering / top.ordering)}</td>
-                    <td style={td}>{int(x.f.ordering3)}</td>
-                    <td style={td}>{bar(int(x.f.reached), x.f.reached / top.reached)}</td>
-                  </> : null}
-                  <td style={td}>{x.m ? bar(int(x.left), x.left / top.left) : "—"}</td>
-                  <td style={td}>{x.m ? bar(pct(x.pen, 2), x.pen / top.pen) : "—"}</td>
-                  <td style={td}>{x.m ? int(x.m[1]) : "—"}</td>
-                  <td style={td}>{x.m ? int(x.m[0]) : "—"}</td>
-                </tr>
-              ))}
-              <tr style={{ fontWeight: 700, background: PALE }}>
-                <td style={{ ...td, textAlign: "left", borderLeft: "3px solid transparent" }}>All of {nameOf(sel.code)}</td>
-                <td style={td}>+{int(total(creds, x => x.add))}</td>
-                <td style={td}>{usd(sel.levers.expand * part)}</td>
-                {data.funnel ? [int(f.new_accounts), share(conversion(f)), int(f.ordering), int(f.ordering3), int(f.reached)].map((v, i) => <td key={i} style={td}>{v}</td>) : null}
-                <td style={td}>{int(sel.left)}</td><td style={td}>{pct(sel.pen, 2)}</td><td style={td}>{int(sel.sam)}</td><td style={td}>{int(sel.tam)}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div style={{ fontSize: 11, color: GREY, marginTop: 6 }}>Highlighted rows are where to go: the providers needed to match the penetration of the stronger states, and their 2027 revenue as they join through the year.</div>
       </div>
 
       <div style={{ ...box, marginTop: 16 }}>

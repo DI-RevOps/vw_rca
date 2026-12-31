@@ -39,12 +39,29 @@ const count = (s: string) => Number(s.replace(/,/g, "")) || 0;
 const near = (a: number, b: number, tol: number, what: string) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} != ${b}`);
 const total = (xs: number[]) => xs.reduce((t, x) => t + x, 0);
 
+const top = (p?: typeof Q) => text(html(p).split('aria-label="Colour the map by"')[0]);
+
 test("the company extra is the planner's target less its starting point, for the year and for one quarter", () => {
-  assert.match(text(html()), /\|All company\|\$70\.00M\|\+\$11\.00M extra/);
+  assert.match(top(), /All company, 2027: \$70\.00M to make, \+\$11\.00M extra/);
   // Q4: 70 * 0.25 = 17.50, less 59 * 0.24 = 14.16
-  assert.match(text(html(Q)), /\|All company\|\$17\.50M\|\+\$3\.34M extra/);
+  assert.match(top(Q), /All company, Q4: \$17\.50M to make, \+\$3\.34M extra/);
   const last = rows(html(Q), "All states").at(-1)!;
   assert.deepEqual(last.slice(0, 4), ["Total", "$14.16M", "$17.50M", "+$3.34M"]);
+});
+
+test("one strip on top: the four figures in the old wording, and both sliders", () => {
+  const t = top();
+  const at = ["US goal", "International goal", "US potential found", "Stretch", "US share of target", "Split by size / potential"].map(n => t.indexOf(`|${n}|`));
+  assert.ok(at.every((v, i) => v >= 0 && v > (at[i - 1] ?? -1)), String(at));
+  assert.doesNotMatch(t, /Total to make, 2027|Where the US extra|Covered by the levers|Not explained yet/);
+});
+
+test("the map and credential table sit left; the right cards run potential, funnel, market, health", () => {
+  const h = html();
+  const left = [h.indexOf("Colour the map by"), h.indexOf('<table aria-label="Credentials"'), h.indexOf('aria-label="California detail"'), h.indexOf('<table aria-label="All states"')];
+  assert.ok(left.every((v, i) => v > (left[i - 1] ?? -1)), String(left));
+  const t = panel(), at = ["California potential, ", "2026 funnel", "California market", "California health"].map(n => t.indexOf(n));
+  assert.ok(at.every((v, i) => v >= 0 && v > (at[i - 1] ?? -1)), String(at));
 });
 
 test("the states, the no-state row and international add up to the total", () => {
@@ -55,11 +72,11 @@ test("the states, the no-state row and international add up to the total", () =>
   }
 });
 
-test("US extra is what the levers cover plus what is not explained", () => {
+test("US extra is what the levers cover plus the stretch", () => {
   for (const p of [undefined, Q]) {
-    const t = text(html(p));
-    const us = money(t.match(/\|United States\|[^|]+\|([^|]+) extra/)![1]);
-    const covered = money(t.match(/\|Covered by the levers\|([^|]+)\|/)![1]), open = money(t.match(/\|Not explained yet\|([^|]+)\|/)![1]);
+    const t = top(p);
+    const us = money(t.match(/\|US goal\|[^|]+\|([^|]+) extra/)![1]);
+    const covered = money(t.match(/\|([^|]+) of it counts towards the extra\|/)![1]), open = money(t.match(/\|Stretch\|([^|]+)\|/)![1]);
     near(covered + open, us, 2e4, "US extra");
   }
 });
@@ -74,12 +91,14 @@ test("a state's extra is its levers plus what they do not explain, less any room
 });
 
 test("credential rows add up to the state's figures, including those with no credential", () => {
-  const all = rows(html(), "Credentials"), end = all.at(-1)!, each = all.slice(0, -1);
-  assert.equal(end[0], "All of California");
-  // columns: credential, add, worth, sign-ups, conversion, ordering, 3+, reached, left out, penetration, SAM, TAM
-  for (const i of [1, 3, 5, 6, 7, 8, 10, 11]) assert.equal(total(each.map(r => count(r[i]))), count(end[i]), `column ${i}`);
-  assert.deepEqual([end[3], end[4], end[5], end[7]], ["3", "67%", "4", "12"]);
-  assert.equal(each.find(r => r[0] === "No credential")?.[7], "7");
+  const table = html().split('<table aria-label="Credentials"')[1].split("</table>")[0];
+  // each cell is a figure with, sometimes, a second one under it: columns credential, add, sign-ups, ordering, reached, left out, SAM
+  const all = [...table.matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map(m => [...m[1].matchAll(/<td[^>]*>(.*?)<\/td>/g)].map(c => text(c[1]).split("|").filter(Boolean))).filter(r => r.length);
+  const end = all.at(-1)!, each = all.slice(0, -1);
+  assert.equal(end[0][0], "All of California");
+  for (const i of [1, 2, 3, 4, 5, 6]) assert.equal(total(each.map(r => count(r[i][0]))), count(end[i][0]), `column ${i}`);
+  assert.deepEqual([end[2], end[3], end[4][0]], [["3", "67% ordered"], ["4", "1 with 3+"], "12"]);
+  assert.equal(each.find(r => r[0][0] === "No credential")?.[4][0], "7");
 });
 
 test("the funnel totals include people outside the states, so nobody drops out", () => {
