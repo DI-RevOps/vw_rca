@@ -77,11 +77,13 @@ test("levers that cover more than the extra are not called still to find", () =>
   assert.doesNotMatch(panel(view("CA", { rows: over })), /Still to find/);
 });
 
-test("credential rows add up to the state's figures, including those with no credential", () => {
+test("credential rows add up to the state's figures", () => {
   const all = cells(goals(view("CA")), "Credentials"), end = all.at(-1)!, each = all.slice(0, -1);
   assert.equal(end[0][0], "All of California");
-  for (const i of [1, 2, 3, 4, 5]) assert.equal(total(each.map(r => Number(r[i][0]))), Number(end[i][0]), `column ${i}`);
-  assert.deepEqual([end[2], end[3], end[4][0]], [["3", "67% ordered"], ["4", "1 with 3+"], "12"]);
+  for (const i of [1, 2, 3]) assert.equal(total(each.map(r => Number(r[i][0]))), Number(end[i][0]), `column ${i}`);
+  assert.deepEqual([end.length, end[2], end[3]], [4, ["3", "67% ordered"], ["4", "1 with 3+"]]);
+  // a credential with no sign-ups and no orders has nothing to show
+  assert.ok(!each.some(r => r[0][0] === "No credential"));
 });
 
 test("the table's rows add up to the company on every goal and lever column", () => {
@@ -89,8 +91,8 @@ test("the table's rows add up to the company on every goal and lever column", ()
   assert.equal(each.length, STATES.length + 2);
   // target, pace, extra, (percentage), bundles, products, new, to find
   for (const i of [1, 2, 3, 5, 6, 7, 8]) near(total(each.map(r => money(r[i][0]))), money(end[i][0]), 3e5, `column ${i}`);
-  // sign-ups and reached count the people with no state too
-  assert.deepEqual([end[11][0], end[15][0]], ["8", "25"]);
+  // sign-ups count the people with no state too
+  assert.deepEqual([end[11][0]], ["8"]);
 });
 
 test("New York carries the permit warning; other states do not", () => {
@@ -102,4 +104,11 @@ test("no market-size claims, and a missing funnel or a failed load is said plain
   assert.doesNotMatch(goals(view("CA")), /TAM|SAM|Medicare/);
   assert.match(goals(view("CA", { data: { ...view("CA").data, funnel: null } })), /provider funnel is not available/);
   assert.match(goals(null, "timed out"), /could not be loaded: timed out/);
+});
+
+test("both tables start collapsed, and neither coverage nor reached is shown", () => {
+  const h = goals(view("CA"));
+  const folds = [...h.matchAll(/<details([^>]*)>\s*<summary[^>]*>(.*?)<\/summary>/g)].map(m => ({ open: /\bopen\b/.test(m[1]), title: text(m[2]) }));
+  for (const t of ["All states, 2027", "California by credential"]) assert.equal(folds.find(f => f.title.includes(t))?.open, false, t);
+  assert.doesNotMatch(h, /coverage|reached|In HubSpot/i);
 });

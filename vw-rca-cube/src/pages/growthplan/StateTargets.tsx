@@ -55,7 +55,6 @@ const NO_SPLIT: SplitRow = { start: 0, target: 0, extra: 0, bundle: 0, products:
 /** One state, or all of the US: its part of the plan, its history and its providers. */
 type Row = { code: string; plan: SplitRow; past: Omit<StateRow, "code">; f: Funnel; creds: Record<string, Funnel> };
 const conversion = (f: Funnel) => ratio(f.signed_ordered, f.new_accounts);
-const coverage = (f: Funnel) => ratio(f.ordering, f.known);
 /** Where the most sign-ups are still waiting to order: the credentials to call first. */
 const callFirst = (r: Row) => Object.entries(r.creds).filter(([c, f]) => c !== "Unknown" && f.dormant > 0).sort((a, b) => b[1].dormant - a[1].dormant).map(([c]) => c);
 
@@ -103,7 +102,7 @@ const button = (on = false): CSSProperties => ({ ...mono, fontSize: 10, padding:
 const COLOURS: Array<[string, (when: string) => string, (r: Row) => number, (v: number) => string]> = [
   ["target", w => `${w} target`, r => r.plan.target, usd], ["extra", () => "Extra", r => r.plan.extra, plus],
   ["up", () => "Extra %", r => ratio(r.plan.extra, r.plan.start) ?? 0, signed],
-  ["yoy", () => "2026 vs 2025", r => change(r.past.r26, r.past.r25) ?? 0, signed], ["cover", () => "HubSpot coverage", r => coverage(r.f) ?? 0, pct],
+  ["yoy", () => "2026 vs 2025", r => change(r.past.r26, r.past.r25) ?? 0, signed],
 ];
 
 export function StateGoals({ view, err }: { view: StateView | null; err?: string }) {
@@ -143,7 +142,7 @@ export function StateGoals({ view, err }: { view: StateView | null; err?: string
     ["New business", plan.funnel, part(plan.funnel, company.funnel), data.funnel ? `${int(f.dormant)} sign-ups never ordered; ${int(f.ordering - f.ordering3)} providers have 1–2 orders` : ""],
     [plan.open < -0.5 ? "Covered beyond the extra" : "Still to find", plan.open, "", ""],
   ];
-    const creds = Object.entries(sel.creds).sort((a, b) => Number(a[0] === "Unknown") - Number(b[0] === "Unknown") || b[1].dormant - a[1].dormant || b[1].ordering - a[1].ordering);
+    const creds = Object.entries(sel.creds).filter(([, x]) => x.dormant + x.new_accounts + x.ordering > 0).sort((a, b) => Number(a[0] === "Unknown") - Number(b[0] === "Unknown") || b[1].dormant - a[1].dormant || b[1].ordering - a[1].ordering);
   const most = (k: keyof Funnel) => Math.max(1, ...creds.map(([, x]) => x[k]));
   const first = callFirst(sel).slice(0, 2);
 
@@ -229,30 +228,28 @@ export function StateGoals({ view, err }: { view: StateView | null; err?: string
       <StateTable view={view} />
 
       {data.funnel ? (
-        <div style={{ ...box, marginTop: 16 }}>
-              <div style={label}>{name} by credential, most sign-ups to activate first</div>
-              <div style={{ overflowX: "auto", marginTop: 8 }}>
-                <table aria-label="Credentials" style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
-                  <thead><tr><th style={{ ...th, textAlign: "left" }}>Credential</th>{["Never ordered", "2026 sign-ups", "Ordering", "Reached", "In HubSpot"].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
-                  <tbody>
-                    {creds.map(([c, x]) => (
-                      <tr key={c} style={{ background: first.includes(c) ? "#F7F9FF" : undefined }}>
-                        <td style={{ ...td, textAlign: "left", whiteSpace: "normal", borderLeft: `3px solid ${first.includes(c) ? BLUE : "transparent"}` }}><b>{credName(c)}</b></td>
-                        {cred(<span style={{ color: first.includes(c) ? BLUE : undefined }}>{int(x.dormant)}</span>, "", x.dormant / most("dormant"))}
-                        {cred(int(x.new_accounts), x.new_accounts ? `${share(conversion(x))} ordered` : "", x.new_accounts / most("new_accounts"))}
-                        {cred(int(x.ordering), x.ordering ? `${int(x.ordering3)} with 3+` : "", x.ordering / most("ordering"))}
-                        {cred(int(x.reached), "", x.reached / most("reached"))}
-                        {cred(int(x.known), `${share(coverage(x))} ordering`, x.known / most("known"))}
-                      </tr>
-                    ))}
-                    <tr style={{ background: PALE }}>
-                      <td style={{ ...td, textAlign: "left", whiteSpace: "normal", borderLeft: "3px solid transparent" }}><b>All of {picked ? name : "the US"}</b></td>
-                      {cred(int(f.dormant))}{cred(int(f.new_accounts), f.new_accounts ? `${share(conversion(f))} ordered` : "")}{cred(int(f.ordering), `${int(f.ordering3)} with 3+`)}{cred(int(f.reached))}{cred(int(f.known), `${share(coverage(f))} ordering`)}
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
+        <details style={{ ...box, marginTop: 16 }}>
+          <summary style={{ fontSize: 18, fontWeight: 600, cursor: "pointer" }}>{name} by credential, most sign-ups to activate first</summary>
+          <div style={{ overflowX: "auto", marginTop: 8 }}>
+            <table aria-label="Credentials" style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
+              <thead><tr><th style={{ ...th, textAlign: "left" }}>Credential</th>{["Never ordered", "2026 sign-ups", "Ordering"].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
+              <tbody>
+                {creds.map(([c, x]) => (
+                  <tr key={c} style={{ background: first.includes(c) ? "#F7F9FF" : undefined }}>
+                    <td style={{ ...td, textAlign: "left", whiteSpace: "normal", borderLeft: `3px solid ${first.includes(c) ? BLUE : "transparent"}` }}><b>{credName(c)}</b></td>
+                    {cred(<span style={{ color: first.includes(c) ? BLUE : undefined }}>{int(x.dormant)}</span>, "", x.dormant / most("dormant"))}
+                    {cred(int(x.new_accounts), x.new_accounts ? `${share(conversion(x))} ordered` : "", x.new_accounts / most("new_accounts"))}
+                    {cred(int(x.ordering), x.ordering ? `${int(x.ordering3)} with 3+` : "", x.ordering / most("ordering"))}
+                  </tr>
+                ))}
+                <tr style={{ background: PALE }}>
+                  <td style={{ ...td, textAlign: "left", whiteSpace: "normal", borderLeft: "3px solid transparent" }}><b>All of {picked ? name : "the US"}</b></td>
+                  {cred(int(f.dormant))}{cred(int(f.new_accounts), f.new_accounts ? `${share(conversion(f))} ordered` : "")}{cred(int(f.ordering), `${int(f.ordering3)} with 3+`)}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
       ) : null}
 
       <div style={{ ...box, marginTop: 16, padding: "12px 18px", background: picked ? PALE : "#FFFFFF", display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12 }} aria-live="polite">
@@ -279,7 +276,7 @@ export function StateTable({ view }: { view: StateView | null }) {
     col("2026 vs 2025", "yoy", "Revenue", r => change(r.past.r26, r.past.r25), signed), col("2026 vs 2025", "traffic", "Orders", r => change(r.past.n26, r.past.n25), signed),
     ...(data.funnel ? [
       col("2026 providers", "signed", "Sign-ups", r => r.f.new_accounts, int), col("2026 providers", "conv", "Conv.", r => conversion(r.f), v => pct(v, 0)), col("2026 providers", "ordering", "Ordering", r => r.f.ordering, int),
-      col("2026 providers", "ordering3", "3+", r => r.f.ordering3, int), col("2026 providers", "reached", "Reached", r => r.f.reached, int), col("2026 providers", "cover", "Coverage", r => coverage(r.f), v => pct(v)),
+      col("2026 providers", "ordering3", "3+", r => r.f.ordering3, int),
     ] : []),
   ];
   const groups = columns.reduce<Array<[string, number]>>((g, c) => (g.at(-1)?.[0] === c.group ? [...g.slice(0, -1), [c.group, g.at(-1)![1] + 1]] : [...g, [c.group, 1]]), []);
@@ -303,8 +300,9 @@ export function StateTable({ view }: { view: StateView | null }) {
   const pinned: CSSProperties = { position: "sticky", left: 0, background: "inherit", textAlign: "left" };
   return (
     <section style={{ ...box, marginTop: 16 }} aria-label="All states">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-        <div style={{ fontSize: 18, fontWeight: 600 }}>All states, {when}</div>
+      <details>
+      <summary style={{ fontSize: 18, fontWeight: 600, cursor: "pointer" }}>All states, {when}</summary>
+      <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
         <button type="button" onClick={download} style={button()}>Download CSV</button>
       </div>
       <div style={{ overflow: "auto", maxHeight: 420, marginTop: 8 }}>
@@ -352,10 +350,10 @@ export function StateTable({ view }: { view: StateView | null }) {
         <li>States are asked for similar growth because past growth does not tell which states grow next; compare each with its 2026 against 2025.</li>
         <li>A minus under “To find” means the levers, as set, cover more than the extra.</li>
         <li>Prices are the company’s average per product, in every state. New York is asked for standalone Gut and new business only.</li>
-        <li>Coverage is providers ordering in 2026 out of the providers and prospects we have in HubSpot. It is not market penetration: that needs an outside list of providers.</li>
-        <li>A state is the provider’s, not the patient’s. Sign-ups are accounts opened in 2026; reached means a call or meeting in 2026.</li>
+        <li>A state is the provider’s, not the patient’s. Sign-ups are accounts opened in 2026.</li>
         <li>The tree’s new-business figures cover the dashboard’s current period (the days shown on that card), so its sign-ups and conversion differ from the full-2026 figures here.</li>
       </ul>
+      </details>
       </details>
     </section>
   );

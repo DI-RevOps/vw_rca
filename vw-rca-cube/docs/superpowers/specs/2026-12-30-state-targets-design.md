@@ -23,7 +23,7 @@ Splits the company plan across the US states and lets the planner's own tree sho
 - The quarter buttons re-solve the plan (`PlannerModel.syncPlan`), so the split keeps its lever mix.
 - The company plan drives every state. A state's sliders are a try-out: never saved, and they do not change the company plan.
 - The part above the map (target, quarters, Model inputs, saving) is always the company's.
-- **Coverage** is providers ordering in 2026 ÷ providers and prospects in HubSpot. It is not penetration. With Apollo: market = HubSpot providers + Apollo providers not in HubSpot.
+- Both tables start collapsed. No coverage or penetration figure is shown until Apollo is available: market = HubSpot providers + Apollo providers not in HubSpot.
 
 ## Where things are
 | Part | File |
@@ -38,7 +38,7 @@ Splits the company plan across the US states and lets the planner's own tree sho
 - States are asked for similar growth percentages, also where 2026 fell. The page shows 2026 against 2025 beside each target.
 - The tree's new-business figures cover the dashboard's current period; the funnel cards cover all of 2026.
 - A quarter button re-solves the plan, so sliders and tier mix set by hand go back to the solved values.
-- **Signed up** counts new accounts only (`provider_type = 'provider'`). Prospects count as reached, and show as "No credential".
+- **Signed up** counts new accounts only (`provider_type = 'provider'`). Credentials with no sign-ups and no orders are left out of the table.
 - A state is the provider's, not the patient's or the collection site's.
 - State rows read live data while Overview reads a daily rollup, so the two can differ slightly ($1K of $116.2M on 2026-12-31).
 
