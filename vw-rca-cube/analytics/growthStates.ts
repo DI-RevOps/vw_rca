@@ -21,7 +21,7 @@ export type StateRow = {
   top5: number;
   q4Last: number; q4Now: number;
 };
-export const FUNNEL_KEYS = ["known", "reached", "signed_up", "signed_ordered", "signed_ordered3", "ordering", "ordering3", "dormant"] as const;
+export const FUNNEL_KEYS = ["known", "reached", "new_accounts", "signed_ordered", "signed_ordered3", "ordering", "ordering3", "dormant"] as const;
 export type Funnel = Record<(typeof FUNNEL_KEYS)[number], number>;
 export type StateData = {
   asOf: string; states: StateRow[]; usOther: number; intl: { r25: number; r26: number };
@@ -113,7 +113,7 @@ export const inputs = gatedAction({
     const [data, funnel] = await Promise.all([
       cached(ctx, `gstates1|${end}|${today}`, () => revenueFor(end)),
       // not cached when it fails, so the page picks the cube up as soon as it is live
-      cached(ctx, `gstatefunnel1|${today}`, funnelRows).catch(e => { console.error("state_funnel not available:", e?.message ?? e); return null; }),
+      cached(ctx, `gstatefunnel2|${today}`, funnelRows).catch(e => { console.error("state_funnel not available:", e?.message ?? e); return null; }),
     ]);
     return { ...data, funnel };
   },

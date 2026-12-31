@@ -23,7 +23,9 @@ cubes:
       )
       SELECT p.provider_key, IFNULL(p.state_code, '') AS state, IFNULL(p.credential, 'Unknown') AS credential,
         e.provider_key IS NOT NULL AS reached,
-        IFNULL(DATE(p.signup_at, 'America/Los_Angeles') BETWEEN DATE '2026-01-01' AND DATE '2026-12-31', FALSE) AS signed_up,
+        -- accounts only: some HubSpot-only prospects carry a signup_at too
+        p.provider_type = 'provider'
+          AND IFNULL(DATE(p.signup_at, 'America/Los_Angeles') BETWEEN DATE '2026-01-01' AND DATE '2026-12-31', FALSE) AS signed_up,
         IFNULL(o.n, 0) AS orders_2026,
         p.provider_type = 'provider' AND p.first_order_date IS NULL
           AND IFNULL(DATE(p.signup_at, 'America/Los_Angeles') >= DATE '2025-01-01', FALSE) AS dormant
@@ -38,7 +40,7 @@ cubes:
     measures:
       - { name: known, type: count }
       - { name: reached, type: count, filters: [{ sql: "{CUBE}.reached" }] }
-      - { name: signed_up, type: count, filters: [{ sql: "{CUBE}.signed_up" }] }
+      - { name: new_accounts, type: count, filters: [{ sql: "{CUBE}.signed_up" }] }
       - { name: signed_ordered, type: count, filters: [{ sql: "{CUBE}.signed_up AND {CUBE}.orders_2026 >= 1" }] }
       - { name: signed_ordered3, type: count, filters: [{ sql: "{CUBE}.signed_up AND {CUBE}.orders_2026 >= 3" }] }
       - { name: ordering, type: count, filters: [{ sql: "{CUBE}.orders_2026 >= 1" }] }

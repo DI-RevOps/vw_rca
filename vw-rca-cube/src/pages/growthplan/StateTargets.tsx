@@ -32,7 +32,7 @@ const path = geoPath(geoAlbersUsa().fitSize([860, 500], { type: "FeatureCollecti
 const CODE = Object.fromEntries(Object.keys(MARKET).map(c => [nameOf(c), c]));
 const shapes = features.map(f => ({ code: CODE[f.properties.name ?? ""], d: path(f as never) ?? "" })).filter(s => s.code && s.d);
 
-const NO_FUNNEL: Funnel = { known: 0, reached: 0, signed_up: 0, signed_ordered: 0, signed_ordered3: 0, ordering: 0, ordering3: 0, dormant: 0 };
+const NO_FUNNEL: Funnel = { known: 0, reached: 0, new_accounts: 0, signed_ordered: 0, signed_ordered3: 0, ordering: 0, ordering3: 0, dormant: 0 };
 const addUp = (xs: Funnel[]) => xs.reduce((t, x) => Object.fromEntries(Object.keys(t).map(k => [k, t[k as keyof Funnel] + x[k as keyof Funnel]])) as Funnel, NO_FUNNEL);
 
 type Row = StateGoal & { r25: number; r26: number; kept: number; top5: number; q4: number | null; tam: number; sam: number; left: number; pen: number; funnel: Funnel };
@@ -91,7 +91,7 @@ export function StateTargets({ data, err, baseFull, target, part, period, us, mi
     ["base", "2026 pace", r => r.base * part, usd], ["goal", "2027 goal", r => r.goal * part, usd], ["growth", "Growth", r => r.growth, signed],
     ["yoy", "2026 vs 2025", r => (r.r25 > 0 ? r.r26 / r.r25 - 1 : 0), signed], ["potential", "Potential", r => r.potential, usd],
     ["tam", "TAM", r => r.tam, int], ["sam", "SAM", r => r.sam, int], ["left", "Left out", r => r.left, int], ["pen", "Penetration", r => r.pen, v => pct(v, 2)],
-    ...(data.funnel ? ([["reached", "Reached", r => r.funnel.reached, int], ["signed", "Signed up", r => r.funnel.signed_up, int],
+    ...(data.funnel ? ([["reached", "Reached", r => r.funnel.reached, int], ["signed", "Signed up", r => r.funnel.new_accounts, int],
       ["ordering", "Ordering", r => r.funnel.ordering, int], ["ordering3", "3+ orders", r => r.funnel.ordering3, int]] as Array<[string, string, (r: Row) => number, (v: number) => string]>) : []),
   ];
   const sorter = columns.find(c => c[0] === sort.k);
@@ -115,7 +115,10 @@ export function StateTargets({ data, err, baseFull, target, part, period, us, mi
     </label>
   );
 
-  const f = sel.funnel, creds = Object.entries(MARKET[sel.code]).map(([c, m]) => ({ c, m, f: data.funnel?.[sel.code]?.[c] ?? NO_FUNNEL, gap: sel.credentials.find(g => g.credential === c) }))
+  // Credentials with a funnel but no registry market (mainly prospects with none recorded) get a row too, so the rows add up.
+  const f = sel.funnel, market = MARKET[sel.code];
+  const creds = [...new Set([...Object.keys(market), ...Object.keys(data.funnel?.[sel.code] ?? {})])]
+    .map(c => ({ c, m: market[c], f: data.funnel?.[sel.code]?.[c] ?? NO_FUNNEL, gap: sel.credentials.find(g => g.credential === c) }))
     .sort((a, b) => (b.gap?.dollars ?? 0) - (a.gap?.dollars ?? 0));
   const line = (name: string, value: string, note?: string) => (
     <div key={name} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "5px 0", borderBottom: "1px solid #EDEDED", fontSize: 12 }}>
@@ -163,8 +166,8 @@ export function StateTargets({ data, err, baseFull, target, part, period, us, mi
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11.5, marginTop: 8 }}>
               <thead><tr>{["Credential", "TAM", "SAM", "Left out", "Penetration", ...(data.funnel ? ["Reached", "Signed up", "Ordering", "3+ orders"] : []), "To add", "Worth"].map((h, i) => <th key={h} style={{ ...cell, ...label, ...tight, textAlign: i ? "right" : "left" }}>{h}</th>)}</tr></thead>
               <tbody>{creds.map(({ c, m, f: x, gap }) => (
-                <tr key={c}><td style={{ ...cell, ...tight, textAlign: "left", fontWeight: 600 }}>{c}</td>
-                  {[int(m[0]), int(m[1]), int(m[1] - m[2]), pct(m[1] > 0 ? m[3] / m[1] : 0, 2), ...(data.funnel ? [int(x.reached), int(x.signed_up), int(x.ordering), int(x.ordering3)] : []), gap ? int(gap.providers) : "—", gap ? usd(gap.dollars) : "—"].map((v, i) => <td key={i} style={{ ...cell, ...tight }}>{v}</td>)}</tr>
+                <tr key={c}><td style={{ ...cell, ...tight, textAlign: "left", fontWeight: 600 }}>{c === "Unknown" ? "No credential" : c}</td>
+                  {[...(m ? [int(m[0]), int(m[1]), int(m[1] - m[2]), pct(m[1] > 0 ? m[3] / m[1] : 0, 2)] : ["—", "—", "—", "—"]), ...(data.funnel ? [int(x.reached), int(x.new_accounts), int(x.ordering), int(x.ordering3)] : []), gap ? int(gap.providers) : "—", gap ? usd(gap.dollars) : "—"].map((v, i) => <td key={i} style={{ ...cell, ...tight }}>{v}</td>)}</tr>
               ))}</tbody>
             </table>
             <div style={{ fontSize: 11, color: GREY, marginTop: 6 }}>To add: providers needed to match the penetration of the stronger states. Worth: their 2027 revenue, joining through the year.</div>
@@ -194,7 +197,7 @@ export function StateTargets({ data, err, baseFull, target, part, period, us, mi
           <div style={{ ...label, marginTop: 14 }}>2026 funnel</div>
           {data.funnel ? <>
             {line("Reached", int(f.reached), "had a call or meeting")}
-            {line("Signed up", int(f.signed_up))}
+            {line("Signed up", int(f.new_accounts))}
             {line("Of those, ordered / 3+ orders", `${int(f.signed_ordered)} / ${int(f.signed_ordered3)}`)}
             {line("All providers ordering / 3+ orders", `${int(f.ordering)} / ${int(f.ordering3)}`)}
           </> : <div style={{ fontSize: 12, color: GREY, padding: "6px 0" }}>Not available yet: the funnel data is not live in Cube. Until it is, the “never ordered” lever counts as zero.</div>}

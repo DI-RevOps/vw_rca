@@ -29,6 +29,8 @@ Small states are pulled toward the US average. **Stretch** is US growth that no 
 
 `geo_us`, `geo_mix` and `geo_ny` are planner inputs, so saved scenarios keep them.
 
+**Signed up** is new accounts only (`provider_type = 'provider'`): some HubSpot-only prospects carry a sign-up date too. Prospects still count as reached, and show on the page as "No credential".
+
 ## Known limits
 - **Potential did not predict growth.** Built from 2025 data, its rank correlation with 2026 growth across 35 states was −0.13. It shows where there is room.
 - TAM and SAM cover 16 professions; dentists, pharmacists, physical therapists and nurses below NP are left out. SAM is a cash-pay proxy (does not bill Medicare) and probably too large.
