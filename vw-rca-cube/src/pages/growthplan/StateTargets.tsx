@@ -17,6 +17,8 @@ export type StateView = {
   rows: Record<string, SplitRow>; company: SplitRow;
   /** "2027", or the quarters picked. */
   when: string; picked: string | null; pick: (code: string | null) => void;
+  /** States set by hand: full-year increase on the 2026 pace, in percent. The other states take the difference. */
+  edits: Record<string, number>; setEdit: (code: string, up: number | null) => void; clearEdits: () => void;
 };
 
 const BLUE = "#0142E2", INK = "#161616", GREY = "#6B6B6B", PALE = "#EEF3FE", LINE = "#EDEDED";
@@ -50,7 +52,7 @@ const NO_FUNNEL: Funnel = { known: 0, reached: 0, new_accounts: 0, signed_ordere
 const addUp = <T extends Record<string, number>>(xs: T[], zero: T): T =>
   xs.reduce((t, x) => Object.fromEntries(Object.keys(t).map(k => [k, t[k] + x[k]])) as T, zero);
 const NO_HISTORY: Omit<StateRow, "code"> = { r25: 0, r26: 0, kept: 0, n25: 0, n26: 0, active: 0, active3: 0, q4Last: 0, q4Now: 0 };
-const NO_SPLIT: SplitRow = { start: 0, target: 0, extra: 0, bundle: 0, products: 0, funnel: 0, open: 0 };
+const NO_SPLIT: SplitRow = { start: 0, target: 0, extra: 0, bundle: 0, products: 0, funnel: 0, open: 0, moved: 0, formulaUp: 0 };
 
 /** One state, or all of the US: its part of the plan, its history and its providers. */
 type Row = { code: string; plan: SplitRow; past: Omit<StateRow, "code">; f: Funnel; creds: Record<string, Funnel> };
@@ -117,7 +119,8 @@ export function StateGoals({ view, err }: { view: StateView | null; err?: string
   if (err) return shell(<div style={box}>The state figures could not be loaded: {err}. The company plan below still works.</div>);
   if (!view) return shell(<div style={box}>Loading the state figures…</div>);
 
-  const { data, rows, company, when, picked, pick } = view, { states, us } = rowsOf(view);
+  const { data, rows, company, when, picked, pick, edits, setEdit, clearEdits } = view, { states, us } = rowsOf(view);
+  const hand = Object.keys(edits).length, byHand = picked != null && picked in edits;
   const sel = states.find(r => r.code === picked) ?? us, name = picked ? stateName(picked) : "United States", tip = states.find(r => r.code === hover);
   const { plan, past, f } = sel;
   const [, colourName, valueOf, show] = COLOURS.find(c => c[0] === by)!;
@@ -142,7 +145,9 @@ export function StateGoals({ view, err }: { view: StateView | null; err?: string
     ["New business", plan.funnel, part(plan.funnel, company.funnel), data.funnel ? `${int(f.dormant)} sign-ups never ordered; ${int(f.ordering - f.ordering3)} providers have 1–2 orders` : ""],
     [plan.open < -0.5 ? "Covered beyond the extra" : "Still to find", plan.open, "", ""],
   ];
-    const creds = Object.entries(sel.creds).filter(([, x]) => x.dormant + x.new_accounts + x.ordering > 0).sort((a, b) => Number(a[0] === "Unknown") - Number(b[0] === "Unknown") || b[1].dormant - a[1].dormant || b[1].ordering - a[1].ordering);
+  if (Math.abs(plan.moved) >= 0.5) levers.push(["Set by hand", plan.moved, "", byHand ? "added to or taken from this state" : "taken by or given to the states set by hand"]);
+    const up = (plan.limit ?? (picked ? edits[picked] : undefined) ?? plan.formulaUp).toFixed(1);
+  const creds = Object.entries(sel.creds).filter(([, x]) => x.dormant + x.new_accounts + x.ordering > 0).sort((a, b) => Number(a[0] === "Unknown") - Number(b[0] === "Unknown") || b[1].dormant - a[1].dormant || b[1].ordering - a[1].ordering);
   const most = (k: keyof Funnel) => Math.max(1, ...creds.map(([, x]) => x[k]));
   const first = callFirst(sel).slice(0, 2);
 
@@ -152,14 +157,17 @@ export function StateGoals({ view, err }: { view: StateView | null; err?: string
         {stat("Company target", usd(company.target), against(company))}
         {stat("US target", usd(us.plan.target), against(us.plan))}
         {stat("International target", usd(rows.intl.target), against(rows.intl))}
-        <label>
-          <span style={label}>Show the plan for</span>
-          <select value={picked ?? ""} onChange={e => pick(e.target.value || null)} style={{ display: "block", width: "100%", marginTop: 8, padding: "8px 10px", fontSize: 14, border: `1px solid ${INK}`, background: "#FFFFFF" }}>
-            <option value="">All states</option>
-            {[...STATES].sort((a, b) => stateName(a).localeCompare(stateName(b))).map(c => <option key={c} value={c}>{stateName(c)}</option>)}
-          </select>
-          <span style={{ display: "block", fontSize: 11.5, color: GREY, marginTop: 5 }}>The tree below follows this choice.</span>
-        </label>
+        <div>
+          <label>
+            <span style={label}>Show the plan for</span>
+            <select value={picked ?? ""} onChange={e => pick(e.target.value || null)} style={{ display: "block", width: "100%", marginTop: 8, padding: "8px 10px", fontSize: 14, border: `1px solid ${INK}`, background: "#FFFFFF" }}>
+              <option value="">All states</option>
+              {[...STATES].sort((a, b) => stateName(a).localeCompare(stateName(b))).map(c => <option key={c} value={c}>{stateName(c)}</option>)}
+            </select>
+            <span style={{ display: "block", fontSize: 11.5, color: GREY, marginTop: 5 }}>The tree below follows this choice.</span>
+          </label>
+          {hand ? <span style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6, fontSize: 12 }}><b>{hand} {hand === 1 ? "state" : "states"} set by hand</b><button type="button" onClick={clearEdits} style={button()}>Clear all</button></span> : null}
+        </div>
       </div>
 
       {/* both columns stretch to the same height; the map takes the spare room */}
@@ -202,6 +210,18 @@ export function StateGoals({ view, err }: { view: StateView | null; err?: string
                 ))}
               </div>
             </div>
+            {picked ? (
+              // keyed so the box shows the number now in force after a change from outside it
+              <form key={`${picked} ${up}`} onSubmit={e => { e.preventDefault(); const v = Number(new FormData(e.currentTarget).get("up")); if (Number.isFinite(v) && v >= 0) setEdit(picked, v); }}
+                style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, borderTop: `1px solid ${LINE}`, paddingTop: 10, marginTop: 8, fontSize: 12 }}>
+                <label style={{ display: "flex", alignItems: "center", gap: 6 }}>Full-year increase %
+                  <input name="up" type="number" min="0" step="0.1" required defaultValue={up} style={{ width: 80, padding: "5px 8px", fontSize: 14, border: `1px solid ${INK}` }} />
+                </label>
+                <button type="submit" style={button(true)}>Set</button>
+                {byHand ? <><button type="button" onClick={() => setEdit(picked, null)} style={button()}>Use formula</button><span style={{ color: GREY }}>formula {signed(plan.formulaUp / 100)}</span></> : null}
+                {plan.limit != null ? <span role="alert" style={{ color: "#8A5A00", width: "100%" }}>Closest possible: {signed(plan.limit / 100)}. A state cannot go below the same period last year, or above what the other states can give up.</span> : null}
+              </form>
+            ) : null}
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8, borderTop: `1px solid ${LINE}`, paddingTop: 10, marginTop: 8, fontSize: 12, color: GREY }}>
               <span>{pct(ratio(plan.extra, company.extra) ?? 0)} of the company’s extra{picked ? `, number ${rank} of ${states.length} states` : ""}.</span>
               {first.length ? <span style={{ display: "flex", alignItems: "center", gap: 6 }}>Call first {first.map(c => <b key={c} style={{ color: BLUE, background: PALE, padding: "3px 9px", borderRadius: 2 }}>{c}</b>)}</span> : null}
@@ -212,7 +232,7 @@ export function StateGoals({ view, err }: { view: StateView | null; err?: string
               <b>The permit covers Gut Zoomer New York only.</b> Growth is asked of standalone Gut and new business; the other states take the rest. Gut Zoomer New York alone made {usd(data.nyGutOnly)} of New York’s {usd(past.r26)} so far in 2026: the other tests are at risk until compliance confirms them.
             </div>
           ) : null}
-          {tiles(`Where the extra ${plus(plan.extra)} comes from`, levers.map(([n, v, of, note]): [string, string, string] => [n, usd(v), note || of]), 4)}
+          {tiles(`Where the extra ${plus(plan.extra)} comes from`, levers.map(([n, v, of, note]): [string, string, string] => [n, usd(v), note || of]), levers.length)}
           {tiles("2026 at a glance", [
             ["Sign-ups", data.funnel ? int(f.new_accounts) : "—", data.funnel ? "accounts opened" : "funnel not available"],
             ["Conversion", data.funnel ? share(conversion(f)) : "—", data.funnel ? `${int(f.signed_ordered)} of them ordered` : ""],
@@ -255,7 +275,7 @@ export function StateGoals({ view, err }: { view: StateView | null; err?: string
       <div style={{ ...box, marginTop: 16, padding: "12px 18px", background: picked ? PALE : "#FFFFFF", display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12 }} aria-live="polite">
         <div style={{ fontSize: 14 }}>
           <b>The tree below shows {picked ? name : "the whole company, with international"}.</b>{" "}
-          <span style={{ color: GREY, fontSize: 12.5 }}>{picked ? "Moving its sliders is a try-out: it is not saved and does not change the company plan." : "Pick a state to see its own plan."}</span>
+          <span style={{ color: GREY, fontSize: 12.5 }}>{picked ? `${Math.abs(plan.moved) >= 0.5 ? `Its target includes ${plus(plan.moved)} set by hand, which the levers do not cover. ` : ""}Moving its sliders is a try-out: it is not saved and does not change the company plan.` : "Pick a state to see its own plan."}</span>
         </div>
         {picked ? <button type="button" onClick={() => pick(null)} style={button(true)}>Back to all states</button> : null}
       </div>
@@ -268,11 +288,12 @@ type Column = { k: string; head: string; group: string; get: (r: Row) => number 
 export function StateTable({ view }: { view: StateView | null }) {
   const [sort, setSort] = useState<{ k: string; up: boolean }>({ k: "target", up: false });
   if (!view) return null;
-  const { data, rows, company, when, picked, pick } = view, { states, other, us } = rowsOf(view);
+  const { data, rows, company, when, picked, pick, edits } = view, { states, other, us } = rowsOf(view);
   const goal = `${when} goal`, col = (group: string, k: string, head: string, get: Column["get"], fmt: Column["fmt"]): Column => ({ k, head, group, get, fmt });
   const columns: Column[] = [
     col(goal, "target", "Target", r => r.plan.target, usd), col(goal, "start", "2026 pace", r => r.plan.start, usd), col(goal, "extra", "Extra", r => r.plan.extra, plus), col(goal, "up", "Extra %", r => ratio(r.plan.extra, r.plan.start), signed),
     col("Extra by lever", "bundle", "Bundles", r => r.plan.bundle, usd), col("Extra by lever", "products", "Products", r => r.plan.products, usd), col("Extra by lever", "new", "New", r => r.plan.funnel, usd), col("Extra by lever", "open", "To find", r => r.plan.open, usd),
+    ...(Object.keys(edits).length ? [col("Extra by lever", "moved", "Moved", r => r.plan.moved, plus)] : []),
     col("2026 vs 2025", "yoy", "Revenue", r => change(r.past.r26, r.past.r25), signed), col("2026 vs 2025", "traffic", "Orders", r => change(r.past.n26, r.past.n25), signed),
     ...(data.funnel ? [
       col("2026 providers", "signed", "Sign-ups", r => r.f.new_accounts, int), col("2026 providers", "conv", "Conv.", r => conversion(r.f), v => pct(v, 0)), col("2026 providers", "ordering", "Ordering", r => r.f.ordering, int),
@@ -325,7 +346,7 @@ export function StateTable({ view }: { view: StateView | null }) {
           <tbody>
             {sorted.map(r => (
               <tr key={r.code} style={{ background: r.code === picked ? PALE : "#FFFFFF" }}>
-                <td style={{ ...small, ...pinned }}><button type="button" onClick={() => pick(r.code)} style={{ border: "none", background: "none", padding: 0, font: "inherit", fontWeight: 600, cursor: "pointer" }}>{stateName(r.code)}</button></td>
+                <td style={{ ...small, ...pinned }}><button type="button" onClick={() => pick(r.code)} style={{ border: "none", background: "none", padding: 0, font: "inherit", fontWeight: 600, cursor: "pointer" }}>{stateName(r.code)}{r.code in edits ? " •" : ""}</button></td>
                 {columns.map(c => <td key={c.k} style={small}>{maybe(c.get(r), c.fmt)}</td>)}
                 <td style={small}>{callFirst(r).slice(0, 2).join(", ") || "—"}</td>
               </tr>
@@ -349,6 +370,8 @@ export function StateTable({ view }: { view: StateView | null }) {
         <li>Target is the state’s 2026 pace plus its extra. The states, the no-state row and international add up to the company plan above.</li>
         <li>States are asked for similar growth because past growth does not tell which states grow next; compare each with its 2026 against 2025.</li>
         <li>A minus under “To find” means the levers, as set, cover more than the extra.</li>
+        <li>For a meeting: set the growth target, shape the company levers, then set individual states and Save. A state set by hand (•) keeps its percentage when levers move.</li>
+        <li>The other states take the difference in proportion to their own extra, shown under “Moved”. New York and international do not move, so the company total stays.</li>
         <li>Prices are the company’s average per product, in every state. New York is asked for standalone Gut and new business only.</li>
         <li>A state is the provider’s, not the patient’s. Sign-ups are accounts opened in 2026.</li>
         <li>The tree’s new-business figures cover the dashboard’s current period (the days shown on that card), so its sign-ups and conversion differ from the full-2026 figures here.</li>

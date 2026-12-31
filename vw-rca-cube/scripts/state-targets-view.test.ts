@@ -13,13 +13,13 @@ Object.assign(globalThis, { React });
 const none = { known: 0, reached: 0, new_accounts: 0, signed_ordered: 0, signed_ordered3: 0, ordering: 0, ordering3: 0, dormant: 0 };
 const split = (i: number): SplitRow => {
   const [bundle, products, funnel, open, start] = [1e5 + i * 1e3, 9e4 + i * 2e3, 2e4, 1e3, 1e6 + i * 1e4], extra = bundle + products + funnel + open;
-  return { bundle, products, funnel, open, start, extra, target: start + extra };
+  return { bundle, products, funnel, open, start, extra, target: start + extra, moved: 0, formulaUp: (extra / start) * 100 };
 };
 const rows = Object.fromEntries([...STATES, "other", "intl"].map((c, i) => [c, split(i)]));
 const sum = (k: keyof SplitRow) => Object.values(rows).reduce((t, r) => t + r[k], 0);
-const company = Object.fromEntries((["start", "target", "extra", "bundle", "products", "funnel", "open"] as const).map(k => [k, sum(k)])) as SplitRow;
+const company = Object.fromEntries((["start", "target", "extra", "bundle", "products", "funnel", "open", "moved", "formulaUp"] as const).map(k => [k, sum(k)])) as SplitRow;
 const view = (picked: string | null, change: Partial<StateView> = {}): StateView => ({
-  rows, company, when: "2027", picked, pick: () => {},
+  rows, company, when: "2027", picked, pick: () => {}, edits: {}, setEdit: () => {}, clearEdits: () => {},
   data: {
     asOf: "2026-12-29", places: {}, nyGutOnly: 9e4,
     states: STATES.map(code => ({ code, r25: 1e6, r26: 1.1e6, kept: 9e5, n25: 200, n26: 190, active: 40, active3: 10, q4Last: 100, q4Now: 90 })),
@@ -111,4 +111,42 @@ test("both tables start collapsed, and neither coverage nor reached is shown", (
   const folds = [...h.matchAll(/<details([^>]*)>\s*<summary[^>]*>(.*?)<\/summary>/g)].map(m => ({ open: /\bopen\b/.test(m[1]), title: text(m[2]) }));
   for (const t of ["All states, 2027", "California by credential"]) assert.equal(folds.find(f => f.title.includes(t))?.open, false, t);
   assert.doesNotMatch(h, /coverage|reached|In HubSpot/i);
+});
+
+// California set by hand 5 points above its formula; Texas gives it up
+const bump = rows.CA.start * 0.05;
+const edited = () => view("CA", { edits: { CA: rows.CA.formulaUp + 5 }, rows: { ...rows,
+  CA: { ...rows.CA, moved: bump, extra: rows.CA.extra + bump, target: rows.CA.target + bump },
+  TX: { ...rows.TX, moved: -bump, extra: rows.TX.extra - bump, target: rows.TX.target - bump } } });
+
+test("a picked state has a full-year increase to set; all states has none", () => {
+  const h = goals(view("CA"));
+  assert.match(h, /Full-year increase %/);
+  assert.match(h, new RegExp(`value="${rows.CA.formulaUp.toFixed(1)}"`));
+  assert.doesNotMatch(h, /Use formula|Set by hand/);
+  assert.doesNotMatch(goals(view(null)), /Full-year increase %/);
+});
+
+test("a state set by hand says so, shows the move as its own card, and the parts still add up", () => {
+  const v = edited(), h = goals(v), t = panel(v);
+  assert.match(t, /Use formula/);
+  assert.match(t, new RegExp(`formula \\+${rows.CA.formulaUp.toFixed(1)}%`));
+  assert.ok(t.includes("|Set by hand|"));
+  near(money(t.split("|Set by hand|")[1]), bump, 1e3, "moved");
+  near(money(t.split("|Extra|")[1]), v.rows.CA.extra, 1e4, "extra");
+  assert.match(text(h), /1 state set by hand/);
+  assert.match(text(h), /Clear all/);
+  // a button inside the picker's label would take its clicks and be read out as part of it
+  for (const [l] of h.matchAll(/<label[\s\S]*?<\/label>/g)) assert.doesNotMatch(l, /<button/);
+});
+
+test("the table gets a Moved column only while a state is set by hand", () => {
+  assert.doesNotMatch(goals(view("CA")), />Moved</);
+  assert.match(goals(edited()), />Moved</);
+});
+
+test("an increase that could not be met says what is possible", () => {
+  const v = edited();
+  v.rows.CA = { ...v.rows.CA, limit: 31.4 };
+  assert.match(panel(v), /Closest possible: \+31\.4%/);
 });

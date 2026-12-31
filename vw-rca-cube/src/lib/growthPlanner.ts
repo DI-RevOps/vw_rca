@@ -18,6 +18,10 @@ export type PlannerState = {
   [k: string]: any;
 };
 export type Product = { key: string; name: string; base: number; value: number };
+type Sliders = Pick<PlannerState, "su" | "bu" | "f" | "u" | "med">;
+export type SavedLevers = Partial<Sliders> & { on?: Partial<PlannerState["on"]>; pon?: Record<string, boolean> };
+/** Inputs that change the target or the calendar; after them the planner resets every slider. */
+const PLAN_KEYS = ["growth", "baseYear", "planYear", "baseRev", "asOf", "baseThrough", "annualise", "achieved", "wdShare", "slowDays", "slowFactor", "compQ", "compRest"];
 
 export interface PlannerModel {
   state: PlannerState;
@@ -28,14 +32,49 @@ export interface PlannerModel {
   syncPlan(next: Partial<PlannerState>): void;
   setInput(k: string, v: any): void;
   solveTo(pct: number): void;
+  toggle(k: "bundle" | "products" | "funnel"): void;
   compute(inp: PlanInputs, eff: { days: number; weekdays: number }, perDay: boolean, ov?: any): any;
   renderVals(): Record<string, any>;
 }
 export class PlannerModel extends (core.Component as new (props: any) => any) {
-  /** Picking quarters or a comparison keeps a solved plan: the planner alone would put every slider on one flat rate. */
+  /** The sliders as the solver last left them; a slider that differs was set by hand. */
+  declare solved?: string;
+
+  private sliders(): Sliders {
+    const { su, bu, f, u, med } = this.state;
+    return { su, bu, f, u, med };
+  }
+  private handSet(): Sliders | null {
+    return this.solved && this.solved !== JSON.stringify(this.sliders()) ? this.sliders() : null;
+  }
+  /** The planner alone puts every slider on one flat rate after a change of quarters or target: keep hand-set ones, else solve again. */
+  private keep(mine: Sliders | null) {
+    if (mine) this.setState(mine);
+    else this.solveTo(0.99);
+  }
+
+  solveTo(pct: number) {
+    super.solveTo(pct);
+    this.solved = JSON.stringify(this.sliders());
+  }
   syncPlan(next: Partial<PlannerState>) {
+    const mine = this.handSet();
     super.syncPlan(next);
-    this.solveTo(0.99);
+    this.keep(mine);
+  }
+  setInput(k: string, v: any) {
+    if (!PLAN_KEYS.includes(k)) return super.setInput(k, v);
+    const mine = this.handSet();
+    super.setInput(k, v);
+    this.keep(mine);
+  }
+
+  /** What a saved scenario keeps of the levers: what is switched off, and the sliders only if set by hand, so an untouched plan follows the data. */
+  savedLevers(): SavedLevers {
+    return { ...this.handSet(), on: this.state.on, pon: this.state.pon };
+  }
+  restoreLevers(saved: SavedLevers) {
+    this.setState(s => Object.fromEntries(Object.entries(saved).map(([k, v]) => [k, { ...s[k], ...v }])));
   }
 }
 

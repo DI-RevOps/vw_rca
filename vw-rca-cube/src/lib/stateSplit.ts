@@ -5,10 +5,15 @@
  * It does this by giving the planner the state's own volumes with the company's rates and prices. The planner's formulas are
  * linear in volume, so the places add up to the company, and the tree of a state is the same tree with smaller numbers.
  *
+ * A state can be set by hand (`stateUp`: full-year increase on its 2026 pace). The other US states take the difference in
+ * proportion to their own extra; New York, "US, no state" and international stay, so the company and US totals do not change.
+ * No state can be asked for less than it made in the same period last year: the planner never sets a lower target.
+ *
  * New York may only sell Gut Zoomer New York: it grows on Gut standalone and new business, and the other places take its share of
  * the remaining products (their rates are a little higher for it).
  */
 import type { PlaceMix } from "../../analytics/growthStates";
+import { STATES } from "../../analytics/geoKey";
 import { DEFAULTS, LAUNCH, PRODUCTS, PlannerModel, QS, activePeriod, frame, planOf, type PlannerState } from "./growthPlanner";
 
 export type Places = Record<string, PlaceMix>;
@@ -17,6 +22,12 @@ export type SplitRow = {
   start: number; target: number; extra: number;
   /** Dollars from each lever, and what is still to find (negative: the levers give more than needed). */
   bundle: number; products: number; funnel: number; open: number;
+  /** Extra added or taken because states were set by hand: extra = bundle + products + funnel + open + moved. */
+  moved: number;
+  /** The full-year increase the levers alone would ask, in percent of the 2026 pace. */
+  formulaUp: number;
+  /** Set only when a hand-set increase could not be met: the closest possible, in percent. */
+  limit?: number;
 };
 type Side = "alone" | "bundled";
 const COMBO_KEYS = Object.keys(DEFAULTS).filter(k => k.startsWith("cw_")).map(k => k.slice(3));
@@ -104,22 +115,64 @@ function shareNewBusiness(m: PlannerModel, states: PlannerState[], eff: { days: 
   }
 }
 
+const IS_STATE = new Set<string>(STATES);
+
+/** Each place's extra once the states set by hand are applied, and the limit of any that could not be met. */
+function applyEdits(names: string[], formula: number[], base: number[], floor: number[], edits: Record<string, number>) {
+  const extra = [...formula], limit: Record<string, number> = {};
+  const givers = [...names.keys()].filter(i => IS_STATE.has(names[i]) && names[i] !== "NY" && !(names[i] in edits) && formula[i] > floor[i]);
+  const pool = givers.reduce((t, i) => t + formula[i], 0);
+  let room = givers.reduce((t, i) => t + formula[i] - floor[i], 0);
+  const wanted = Object.entries(edits).flatMap(([code, up]) => {
+    const i = names.indexOf(code);
+    return IS_STATE.has(code) && i >= 0 && base[i] > 0 && givers.length ? [{ i, code, up, want: (up / 100) * base[i] }] : [];
+  });
+  let moved = 0;
+  // states lowered first: what they free is there for the states raised
+  for (const w of wanted.sort((a, b) => a.want - formula[a.i] - (b.want - formula[b.i]))) {
+    const got = Math.min(Math.max(w.want, floor[w.i]), formula[w.i] + room);
+    if (Math.abs(got - w.want) > 0.5) limit[w.code] = (got / base[w.i]) * 100;
+    extra[w.i] = got;
+    room -= got - formula[w.i];
+    moved += got - formula[w.i];
+  }
+  // one common cut (or lift) on the givers' extra; a giver that reaches its floor stays there and the rest take more
+  let free = givers, left = pool - moved;
+  while (free.length) {
+    const k = left / free.reduce((t, i) => t + formula[i], 0), low = free.filter(i => formula[i] * k < floor[i]);
+    for (const i of free) extra[i] = Math.max(floor[i], formula[i] * k);
+    if (!low.length) break;
+    left -= low.reduce((t, i) => t + floor[i], 0);
+    free = free.filter(i => !low.includes(i));
+  }
+  return { extra, limit };
+}
+
+type Place = PlannerState & { formulaGrowth: number; formulaUp: number; limit?: number };
+
 /** Every place's planner state, with the growth target that asks it for its part of the company's extra. */
-const done = new WeakMap<PlannerState, { places: Places; states: Record<string, PlannerState> }>();
-function allStates(m: PlannerModel, places: Places): Record<string, PlannerState> {
+const done = new WeakMap<PlannerState, { places: Places; states: Record<string, Place> }>();
+function allStates(m: PlannerModel, places: Places): Record<string, Place> {
   const hit = done.get(m.state);
   if (hit?.places === places) return hit.states;
   const year = { ...m.state, qsel: QS, period: "both" };
   const fr = frame(year.inp), p = activePeriod(fr, year), eff = { days: p.days, weekdays: Math.max(0, p.weekdays - p.slow) };
   const pl = planOf(year.inp, fr, year.baseline, year), gap = Math.max(0, pl.pTarget - pl.base);
-  const states = Object.keys(places).map(place => [place, stateOf(m.state, places, place)] as const);
+  const states = Object.keys(places).map(place => [place, stateOf(m.state, places, place) as Place] as const);
   shareNewBusiness(m, states.map(([, s]) => s), eff);
   const levers = states.map(([, s]) => sum(leversOf(m, s, eff))), covered = levers.reduce((a, b) => a + b, 0);
+  const own = states.map(([, s]) => planOf(s.inp, frame(s.inp), s.baseline, { ...s, qsel: QS, period: "both" }));
+  // no lever switched on: fall back to the share of revenue
+  const formula = states.map(([place], i) => gap * (covered > 0 ? levers[i] / covered : sharesOf(places)[place].rev));
+  // the least each place can be asked for: what it made in the same period last year, and never less than this year's pace
+  const floor = states.map(([, s], i) => Math.max(0, planOf({ ...s.inp, growth: -100 }, frame(s.inp), s.baseline, { ...s, qsel: QS, period: "both" }).pTarget - own[i].base));
+  const { extra, limit } = applyEdits(states.map(([place]) => place), formula, own.map(o => o.base), floor, m.state.stateUp ?? {});
   states.forEach(([place, s], i) => {
-    // no lever switched on: fall back to the share of revenue
-    const extra = gap * (covered > 0 ? levers[i] / covered : sharesOf(places)[place].rev);
-    const own = planOf(s.inp, frame(s.inp), s.baseline, { ...s, qsel: QS, period: "both" });
-    if (gap > 0 && own.baseFull > 0) s.inp.growth = ((own.base + extra) / own.baseFull - 1) * 100;
+    const { base, baseFull } = own[i], growth = (x: number) => (gap > 0 && baseFull > 0 ? ((base + x) / baseFull - 1) * 100 : s.inp.growth);
+    s.formulaGrowth = growth(formula[i]);
+    s.formulaUp = base > 0 ? (formula[i] / base) * 100 : 0;
+    s.limit = limit[place];
+    s.inp.growth = growth(extra[i]);
   });
   const out = Object.fromEntries(states);
   done.set(m.state, { places, states: out });
@@ -130,8 +183,9 @@ function allStates(m: PlannerModel, places: Places): Record<string, PlannerState
 export function splitPlan(m: PlannerModel, places: Places): Record<string, SplitRow> {
   return Object.fromEntries(Object.entries(allStates(m, places)).map(([place, s]) => {
     const fr = frame(s.inp), p = activePeriod(fr, s), pl = planOf(s.inp, fr, s.baseline, s);
+    const unmoved = { ...s.inp, growth: s.formulaGrowth }, moved = pl.pTarget - planOf(unmoved, frame(unmoved), s.baseline, s).pTarget;
     const levers = leversOf(m, s, { days: p.days, weekdays: Math.max(0, p.weekdays - p.slow) }), extra = pl.pTarget - pl.base;
-    return [place, { start: pl.base, target: pl.pTarget, extra, ...levers, open: extra - sum(levers) }];
+    return [place, { start: pl.base, target: pl.pTarget, extra, ...levers, open: extra - sum(levers) - moved, moved, formulaUp: s.formulaUp, limit: s.limit }];
   }));
 }
 

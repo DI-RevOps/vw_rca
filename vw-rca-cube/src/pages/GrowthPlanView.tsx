@@ -3,7 +3,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "@/lib/api";
 import { useRcaAction } from "@/lib/rca";
 import { editedInputs, mergePlanData, scenarioInputs, type Merged } from "@/lib/growthPlanData";
-import { PlannerModel, evaluate } from "@/lib/growthPlanner";
+import { PlannerModel, evaluate, type SavedLevers } from "@/lib/growthPlanner";
 import { splitPlan, stateModel } from "@/lib/stateSplit";
 import { stateName } from "../../analytics/geoKey";
 import { pw } from "./gatePw";
@@ -23,7 +23,7 @@ const MONO = '"GT Pressura Mono","Roboto Mono",monospace';
 const btnStyle = (primary: boolean, off: boolean) =>
   `font-family:${MONO};font-size:9.5px;letter-spacing:0.1em;text-transform:uppercase;padding:7px 12px;border:1px solid ${primary ? "#161616" : off ? "#E4E4E4" : "#C4C4C4"};background:${primary ? "#161616" : "transparent"};color:${primary ? "#FFFFFF" : off ? "#C4C4C4" : "#161616"};cursor:${off ? "default" : "pointer"};border-radius:2px;`;
 
-type Scenario = { inp: Record<string, any>; edits?: boolean; period?: string; qsel?: string[]; baseline?: string };
+type Scenario = { inp: Record<string, any>; edits?: boolean; period?: string; qsel?: string[]; baseline?: string; levers?: SavedLevers; states?: Record<string, number> };
 
 /**
  * The Growth Plan 2027 planner (design file, run as-is: src/lib/growthPlannerCore.ts and growthplan/template.html are generated from it)
@@ -55,6 +55,12 @@ export function GrowthPlanView() {
   const apply = useCallback((m: PlannerModel, sc: Scenario) => {
     m.applyInputs({ ...merged!.inp, ...scenarioInputs(sc, merged!.source) } as any);
     m.syncPlan({ period: sc.period ?? m.state.period, qsel: sc.qsel?.length ? sc.qsel : m.state.qsel, baseline: (sc.baseline as any) ?? m.state.baseline });
+    // solve for the saved frame first, then lay what was set by hand on top
+    m.solveTo(0.99);
+    const { on, pon } = new PlannerModel({}).state;
+    m.restoreLevers({ on, pon });
+    if (sc.levers) m.restoreLevers(sc.levers);
+    m.setState({ stateUp: sc.states ?? {} });
   }, [merged]);
 
   useEffect(() => {
@@ -121,7 +127,7 @@ export function GrowthPlanView() {
       const name = n.trim();
       if (!name) return;
       try {
-        await saveM({ password: pw(), name, scenario: { inp: editedInputs(m.state.inp, dataInp.current), edits: true, solved: true, period: m.state.period, qsel: m.state.qsel, baseline: m.state.baseline } });
+        await saveM({ password: pw(), name, scenario: { inp: editedInputs(m.state.inp, dataInp.current), edits: true, solved: true, period: m.state.period, qsel: m.state.qsel, baseline: m.state.baseline, levers: m.savedLevers(), states: m.state.stateUp ?? {} } });
         setLoaded(name); setNote(`Saved “${name}”.`);
       } catch (e: any) { setNote(String(e?.message ?? e)); }
     };
@@ -131,7 +137,7 @@ export function GrowthPlanView() {
       act(loaded ? `Save “${loaded}”` : `Save as ${PLAN_NAME}`, () => save(loaded ?? PLAN_NAME), { primary: true }),
       act("Save as…", () => { const n = window.prompt("Name this scenario"); if (n) void save(n); }),
       ...named.map(n => act(n === loaded ? `● ${n}` : n, () => { const s = saved!.find(x => x.name === n)!; apply(m, s.scenario as Scenario); setLoaded(n); setNote(null); })),
-      act("Reset to data", () => { m.applyInputs(merged.inp); m.solveTo(0.99); setLoaded(null); setNote(null); }),
+      act("Reset to data", () => { const { on, pon } = new PlannerModel({}).state; m.applyInputs(merged.inp); m.restoreLevers({ on, pon }); m.solveTo(0.99); m.setState({ stateUp: {} }); setLoaded(null); setNote(null); }),
       ...(loaded && named.includes(loaded) ? [act("Delete", () => { if (window.confirm(`Delete “${loaded}” for everyone?`)) { void removeM({ password: pw(), name: loaded }); setLoaded(null); setNote(`Deleted “${loaded}”.`); } })] : []),
     ];
     const when = loaded ? saved?.find(x => x.name === loaded) : null;
@@ -164,7 +170,14 @@ export function GrowthPlanView() {
     const levers = { bundle: of("bundle"), products: of("products"), funnel: of("funnel") }, extra = e.pl.pTarget - e.pl.base;
     return {
       data: geo.data, rows: splitPlan(m, geo.data.places), when: e.p.label === "Full year" ? String(m.state.inp.planYear) : e.p.label, picked, pick: setPicked,
-      company: { start: e.pl.base, target: e.pl.pTarget, extra, ...levers, open: extra - levers.bundle - levers.products - levers.funnel },
+      edits: m.state.stateUp ?? {},
+      // written to the live model: the copy above only does the sums
+      setEdit: (code, up) => {
+        const { [code]: _, ...rest } = model.current!.state.stateUp ?? {};
+        model.current!.setState({ stateUp: up == null ? rest : { ...rest, [code]: up } });
+      },
+      clearEdits: () => model.current!.setState({ stateUp: {} }),
+      company: { start: e.pl.base, target: e.pl.pTarget, extra, ...levers, open: extra - levers.bundle - levers.products - levers.funnel, moved: 0, formulaUp: 0 },
     };
   }, [geo.data, settled, picked]);
 

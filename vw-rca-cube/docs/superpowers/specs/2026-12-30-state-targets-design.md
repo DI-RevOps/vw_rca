@@ -18,9 +18,29 @@ Splits the company plan across the US states and lets the planner's own tree sho
 - **Conversion** cannot pass 100%. Where a small state reaches that, the other places take the difference.
 - Prices are the company's average per product.
 
+## Setting one state by hand
+The user sets a state's full-year increase on its 2026 pace (`stateUp` in the plan).
+
+- The other US states take the difference in proportion to their formula extra, so the US and company totals stay put. New York, "US, no state or territory" and International do not move.
+- A state cannot go below what it made in the same period last year, or above what the other states can give up. The page shows the closest possible figure.
+- The move shows as its own "Set by hand" line and "Moved" column. Lever dollars do not change, so every row still adds up.
+
+## What moves what
+| You change | Company target | State targets |
+|---|---|---|
+| Growth target | Moves | All move; hand-set states keep their increase % |
+| Company lever sliders | Fixed | Reshuffled; hand-set states keep their increase % |
+| One state's increase % | Fixed | That state moves; other US states absorb it |
+| Quarter buttons | Shows the picked quarters | Same plan, cut to those quarters |
+| State view sliders | Fixed | Nothing moves; coverage only |
+
+## Saving
+- Save keeps the company lever sliders set by hand, the on/off switches and the state increases. Levers not touched keep following the data.
+- "Reset to data" clears them. Plans saved earlier open as before.
+
 ## On the page
 - Order: map beside the picked state's cards, then every state, then its credentials, then the tree.
-- The quarter buttons re-solve the plan (`PlannerModel.syncPlan`), so the split keeps its lever mix.
+- Quarter buttons and the growth target re-solve the plan (`PlannerModel.syncPlan`, `setInput`) unless a lever was set by hand.
 - The company plan drives every state. A state's sliders are a try-out: never saved, and they do not change the company plan.
 - The part above the map (target, quarters, Model inputs, saving) is always the company's.
 - Both tables start collapsed. No coverage or penetration figure is shown until Apollo is available: market = HubSpot providers + Apollo providers not in HubSpot.
@@ -37,7 +57,7 @@ Splits the company plan across the US states and lets the planner's own tree sho
 ## Known limits
 - States are asked for similar growth percentages, also where 2026 fell. The page shows 2026 against 2025 beside each target.
 - The tree's new-business figures cover the dashboard's current period; the funnel cards cover all of 2026.
-- A quarter button re-solves the plan, so sliders and tier mix set by hand go back to the solved values.
+- A lever set by hand stays put when the target or quarters change, so coverage can end above or below 100%. "Solve" puts the solved values back.
 - **Signed up** counts new accounts only (`provider_type = 'provider'`). Credentials with no sign-ups and no orders are left out of the table.
 - A state is the provider's, not the patient's or the collection site's.
 - State rows read live data while Overview reads a daily rollup, so the two can differ slightly ($1K of $116.2M on 2026-12-31).

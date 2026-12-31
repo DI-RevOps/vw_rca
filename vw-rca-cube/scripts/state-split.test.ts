@@ -75,7 +75,7 @@ test("trying sliders in a state leaves the company alone", () => {
 test("a state with no volume at all gives zeros, not errors", () => {
   const empty: PlaceMix = { rev: 0, bundleOrders: 0, signups: 0, o1: 0, o2: 0, o3: 0, fam: {}, combos: {} };
   const r = splitPlan(company(), { ...places, WY: empty }).WY;
-  for (const v of Object.values(r)) assert.equal(Math.abs(v as number), 0);
+  for (const v of Object.values(r)) assert.equal(Math.abs((v as number | undefined) ?? 0), 0);
 });
 
 test("a state already converting everyone cannot convert more: the others take its part, so nothing is lost", () => {
@@ -83,4 +83,71 @@ test("a state already converting everyone cannot convert more: the others take i
   assert.ok(Math.abs(rows.WY.funnel) < 1);
   near(total(rows, "funnel"), e.out.funnel.rev, "new business");
   near(total(rows, "extra"), e.gap, "extra");
+});
+
+const US = STATES as string[];
+const usExtra = (rows: Record<string, any>) => US.reduce((t, c) => t + rows[c].extra, 0);
+const upOf = (r: any) => (r.extra / r.start) * 100;
+const set = (m: PlannerModel, stateUp: Record<string, number>) => m.setState({ stateUp });
+
+test("a state raised by hand gets exactly that increase, and the other states give it up", () => {
+  const m = company(), was = splitPlan(m, places);
+  set(m, { CA: was.CA.formulaUp + 10 });
+  const now = splitPlan(m, places);
+  near(upOf(now.CA), was.CA.formulaUp + 10, "CA increase");
+  near(now.CA.moved, was.CA.start * 0.1, "CA moved");
+  near(total(now, "extra"), total(was, "extra"), "company extra");
+  near(usExtra(now), usExtra(was), "US extra");
+  for (const p of ["NY", "other", "intl"]) near(now[p].extra, was[p].extra, `${p} unmoved`);
+  near(total(now, "moved"), 0, "moves cancel");
+  // the others give in proportion to their own extra
+  near(now.TX.extra / was.TX.extra, now.FL.extra / was.FL.extra, "same cut");
+  assert.ok(now.TX.moved < 0);
+  // lever dollars are not touched: the move shows on its own line
+  for (const k of ["bundle", "products", "funnel"] as const) near(now.TX[k], was.TX[k], `TX ${k}`);
+  for (const p of names) near(now[p].bundle + now[p].products + now[p].funnel + now[p].open + now[p].moved, now[p].extra, `${p} parts`);
+});
+
+test("a state lowered by hand is picked up by the others, and New York can be set by hand", () => {
+  const m = company(), was = splitPlan(m, places);
+  set(m, { TX: 0, NY: was.NY.formulaUp + 5 });
+  const now = splitPlan(m, places);
+  // the lowest a state can go is what it made in the same period last year, and the page is told
+  near(upOf(now.TX), now.TX.limit!, "TX at its floor");
+  assert.ok(now.TX.limit! > 0 && now.TX.extra < was.TX.extra * 0.2);
+  near(upOf(now.NY), was.NY.formulaUp + 5, "NY increase");
+  near(usExtra(now), usExtra(was), "US extra");
+});
+
+test("with a state set by hand: every quarter still adds up and each tree shows its row", () => {
+  const m = company(); set(m, { CA: 40, TX: 5 });
+  for (const qsel of [["q"], ["q4"], ["q", "q2", "q3", "q4"]]) {
+    m.syncPlan({ qsel });
+    const e = evaluate(m), rows = splitPlan(m, places);
+    near(total(rows, "target"), e.pl.pTarget, `${qsel} target`);
+    near(total(rows, "moved"), 0, `${qsel} moved`);
+    for (const p of ["CA", "TX", "FL", "NY"]) near(evaluate(stateModel(m, places, p)).gap, rows[p].extra, `${qsel} ${p} tree`);
+  }
+});
+
+test("a hand-set state does not move when a company lever moves; the others do", () => {
+  const m = company(); set(m, { CA: 30 });
+  const was = splitPlan(m, places);
+  m.setState(s => ({ su: { ...s.su, gut: s.su.gut + 40 } }));
+  const now = splitPlan(m, places);
+  near(now.CA.extra, was.CA.extra, "CA holds");
+  assert.ok(Math.abs(now.TX.extra - was.TX.extra) > 1);
+  near(total(now, "extra"), total(was, "extra"), "company extra");
+});
+
+test("asking more than the others can give is cut to the highest possible, and said", () => {
+  const m = company(), was = splitPlan(m, places);
+  set(m, { CA: 100000 });
+  const now = splitPlan(m, places);
+  assert.ok(now.CA.limit! < 100000);
+  near(upOf(now.CA), now.CA.limit!, "CA at the limit");
+  set(m, { TX: 0 });
+  near(now.TX.extra, splitPlan(m, places).TX.extra, "others give down to their floor");
+  near(usExtra(now), usExtra(was), "US extra");
+  assert.equal(was.CA.limit, undefined);
 });
