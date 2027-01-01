@@ -2916,7 +2916,7 @@ function kpiLibrary(k: Book, b: Book, hz: Fam | undefined, totalRev: number, pg?
     n("Product Growth", "Portfolio changes", "Clinics by Portfolio Changes status (NEW / DECLINING / STOPPED).", pstat(b), "no portfolio status"),
     n("Retention", "Revenue Retention", "Existing clinics' baseline revenue kept (growth capped).", P(k.revenueRetention)),
     n("Retention", "Customer Retention", "Existing clinics still ordering.", P(k.customerRetention)),
-    n("Retention", "Customer Churn", `Existing clinics with no order in the last ${CHURN_DAYS} days.`, `${P(k.churnRate, 1)} (${k.churned})`),
+    n("Retention", "Customer Churn", "Share of existing, new and returning clinics gone quiet past their own limit: 45 days for new clinics, the larger of 45 days and 3 times its usual gap for established ones.", `${P(k.churnRate, 1)} (${k.churned})`),
     n("Retention", "Revenue Churn", "Baseline revenue of churned clinics, net of what they still brought in this window.", K(k.revenueChurn)),
     n("Retention", "Contraction Revenue", "Revenue lost from clinics still ordering but below baseline.", K(k.contraction)),
     n("Retention", "Repeat Purchase Rate", "Active clinics with 2+ orders.", P(k.repeatRate)),

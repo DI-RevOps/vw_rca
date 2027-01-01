@@ -1,37 +1,119 @@
 # CLAUDE.md
 
-Guidance for Claude Code (and future sessions) working in this repo. Personal setup (your own dev branch, dev copy,
-working style) goes in a git-ignored `CLAUDE.local.md` next to this file, not here.
+Shared guidance for everyone working in this repo, and for Claude Code. Personal setup (your own branch, dev copy,
+working style, handoff notes) goes in a git-ignored `CLAUDE.local.md` next to this file. Keep this file under 200 lines:
+put detail in the linked docs and link to it.
 
-Never ask for secrets in chat and never write real values into committed files: route credentials through hidden prompts (`read -s`) or the relevant dashboard (Vercel, Convex, server `.env`).
+## What this is
+The Vibrant revenue dashboard: why revenue is up or down (RCA), who to call (rep view), and how to reach the target
+(Growth plan). GitHub: `DI-RevOps/vw_rca` (it moved from `shyamvib/vw_rca`; old links redirect).
 
-## Repo layout
-- `vw-rca-cube/` — the app: Vite+React frontend, Convex (app-state backend), a Node "engine" (`engine/`, `analytics/`) that serves computed data from an in-memory snapshot rebuilt from Cube, and the Cube models (`cube/`). This is the only active project — treat it as the working directory for npm/convex/engine commands.
-- Root-level `Revenue Shortfall Tree*.html`, `_ds/`, `support.js` — early static prototypes, not the live app.
-- `.claude/skills/growth-review/` — skill for goals, targets, growth plans and gap analysis grounded in BigQuery and the dashboard's logic.
+`vw-rca-cube/` is the only active project. Run every npm, convex and engine command from there. The HTML files, `_ds/` and
+`support.js` in the repo root are early prototypes, not the live app.
+
+```
+BigQuery → Cube (10.6.2.34:4002) → engine (Node, in-memory snapshot, rebuilt daily) → page (Vite + React, Vercel)
+                                                     Convex cloud: logins, saved plans, settings, engine address
+```
+
+| Folder in `vw-rca-cube/` | Holds |
+|---|---|
+| `src/` | The page. `src/pages/` views, `src/lib/` pure logic, `src/components/` shared UI |
+| `analytics/` | Functions the engine serves (`useRcaAction(api.x.y)`); Cube access is in `cube.ts` |
+| `engine/` | The server that runs `analytics/`. A new analytics file must be registered in `host.ts` |
+| `convex/` | App state only. Convex is cloud-hosted in production, never on 10.6.2.34 |
+| `cube/model-vibrant/` | The production Cube model |
+| `scripts/` | Tests (`*.test.ts`), reconcile checks, deploy scripts |
+| `docs/superpowers/` | Design specs and plans, one per feature |
+
+## Hard rules
+**Secrets.** Never ask for secrets in chat and never write real values into committed files. Use hidden prompts (`read -s`)
+or the relevant dashboard (Vercel, Convex, server `.env`).
+
+**Production safety**
+- Never put a production `CUBE_API_SECRET`, `CONVEX_URL`, or Convex admin/deploy key in a dev `.env`.
+- Never set `TUNNEL=1` with the **production** `CONVEX_URL`: the engine publishes its address there, and every user's
+  dashboard would start calling your machine.
+- Never commit `.env*` files or the `/data` snapshot folder (clinic-level data). Both are git-ignored; keep it that way.
+- Deploying a Cube model restarts the shared production Cube. Ask first.
+
+**Data**
+- Counts and totals only in anything committed: no provider names, emails, NPIs or patient data.
+- Every new number must reconcile to an existing one (usually Overview revenue). Leave a test or a `scripts/*-reconcile.ts`.
+- An order's state is the provider's state, not the patient's.
+
+## Commands
+| Need | Command (from `vw-rca-cube/`) |
+|---|---|
+| Type-check and build, as Vercel does | `npm run build` |
+| One test | `npx tsx scripts/<name>.test.ts` |
+| Lint the files you changed | `npx biome lint <files>` |
+| A script that reads live Cube | `node --env-file=.env.engine.local --import tsx scripts/<name>.ts` |
+| Page dev server | `npm run dev` |
+
+- `npm run build` is the check that counts: it is stricter than the editor and fails on unused variables.
+- The `npm test*` and `check:phi*` scripts need `bun`.
+- Do not run `npm run format` on the whole repo: it would rewrite files you did not touch. Match the style around you.
+
+## How we change code
+1. Read the code that calls what you are changing.
+2. Write the failing test, then the smallest change that passes it.
+3. Run the related tests and `npm run build`. For page changes, also look at the page in a browser.
+4. Small commits that say what changed for the user and why.
+
+**Generated files, never edited by hand**
+- `src/lib/growthPlannerCore.ts` and `src/pages/growthplan/template.html`: made by `scripts/build-planner-core.mjs` from a
+  design file. Extend them from `src/lib/growthPlanner.ts` and `src/pages/GrowthPlanView.tsx`.
+- `convex/_generated/` and `analytics/_generated/`: committed on purpose.
 
 ## Branches and deploys
 - `main` is production: Vercel + Convex cloud + the `rca-engine` container on 10.6.2.34.
-- Merging into `main` publishes the page on Vercel within minutes, but the production engine is deployed by hand (`vw-rca-cube/DEPLOY_VERCEL_CONVEX.md`). When a change adds or changes an engine function the page calls, **deploy the engine first, then merge** — a new page against an old engine shows an error.
+- Merging into `main` publishes the page within minutes, but the production engine is deployed by hand
+  (`DEPLOY_VERCEL_CONVEX.md`). Release order: **Cube, then engine, then merge.** A new page on an old engine shows an error.
+- Preview builds of other branches can fail because the Convex deploy key is for production only. Read the Vercel log
+  before treating a red check as a code problem.
 
-## Running your own copy (dev environment)
-**Read `vw-rca-cube/LOCAL_DEV.md` first.** It's the source of truth for env vars and the Convex / engine / Vercel setup. Don't re-derive or duplicate it here — if this file and LOCAL_DEV.md disagree, LOCAL_DEV.md wins and this section should be fixed. `vw-rca-cube/HOSTING_THIRU_DEV.md` is a worked example of a hosted dev copy (own Vercel + own Convex + an engine reading the shared Cube).
+**Your own dev copy:** read `LOCAL_DEV.md` first. It is the source of truth for env vars and the Convex, engine and Vercel
+setup. If this file disagrees with it, `LOCAL_DEV.md` wins and this file should be fixed. `HOSTING_THIRU_DEV.md` is a worked
+example of a hosted dev copy.
 
-**Hard rules** (from LOCAL_DEV.md, repeated here because getting these wrong affects production, not just your own copy):
-- Never put a production `CUBE_API_SECRET`, `CONVEX_URL`, or Convex admin/deploy key in a dev `.env`.
-- Never set `TUNNEL=1` with the **production** `CONVEX_URL` — the engine publishes its tunnel URL there, and every user's dashboard would start calling your machine.
-- Never commit `.env*` files or the `/data` snapshot folder (clinic-level data) — both are git-ignored; keep it that way.
+## Cube
+- Deploy with `scripts/deploy-cube-model.sh`: it compiles inside the container, refuses a restart that would drop a live
+  cube, backs up, and rolls back. Check revenue afterwards with `scripts/revenue-reconcile.ts`.
+- Rollups rebuild **all history once a day** (12:00 UTC, an hour before the engine's 13:00 UTC rebuild). BigQuery removes and
+  re-prices old orders, so partitions that are never rebuilt drift (2026-11-06: 2026 YTD was $574K too high).
+- `thiru_normalized_v2_*` is a second, independent model in development, on another Cube instance and schema. It is **not** a
+  drop-in replacement: `analytics/cube.ts` and about 8 handlers query the old names. Do not point a shared or production
+  engine at it before a cube-by-cube check against the current Cube. Compatibility views in Cube are the preferred route.
 
-## Cube models
-- Production Cube (`cube-rca`, shared) is modeled in `vw-rca-cube/cube/model-vibrant/`. Deploy changes with `vw-rca-cube/scripts/deploy-cube-model.sh` (compiles inside the container, refuses a restart that would drop a live cube, backs up, rolls back) and check revenue afterwards with `scripts/revenue-reconcile.ts`.
-- Rollups rebuild **all history once a day** (12:00 UTC, an hour before the engine's 13:00 UTC rebuild), not only the last few days: BigQuery removes and re-prices old orders, and partitions that are never rebuilt drift (2026-11-06: 2026 YTD was $574K too high).
-- A second, independent Cube model under development (`thiru_normalized_v2_*`, a separate Cube instance) uses a different schema — an orders/clinics/providers star schema, not `rfm_orders`/`journey`/`customers`/`portfolio_changes`. It is **not** a drop-in replacement: `analytics/cube.ts` and roughly 8 handler files query the old names directly. Swapping to it means either Cube-side compatibility views (preferred — no app-code changes needed) or rewriting the query layer. Don't point a shared or production engine at it until a cube-by-cube migration has been validated against known-good numbers from the current Cube.
+## Growth plan page
+- Company tree: three levers (bundles, standalone products, new business) and their product cards, from the planner core.
+- Inputs come from `analytics/growthPlan.ts`; saved plans keep only the inputs changed by hand.
+- State goals: see `docs/superpowers/specs/2026-12-30-state-targets-design.md`.
+- New York: the permit covers Gut Zoomer New York only. Never plan growth there on other tests.
 
-## Don't re-derive what's already documented
-Before re-deriving deploy, Cube, or data-model mechanics from scratch, check:
-- `vw-rca-cube/README.md`, `DEPLOY_VERCEL_CONVEX.md`, `LOCAL_DEV.md` — architecture and deploy
-- `CUBE_MIGRATION.md`, `CUBE_ROLLUPS.md`, `cube/README.md` — Cube model and pre-aggregations
-- `CLINIC_LIFECYCLE.md` — lifecycle/flag definitions
-- `CAM_LOGINS.md` — client account manager logins (rep view only, limited to their reps; `engine/camGuard.ts` allows calls by name)
-- `cube/FZ_SCORES.md` — FZ system-score cube (`fz_scores`): cross-sell target rules, deploy, validation
-- `PROPOSAL_CUBE_FIRST_REFACTOR.md`, `PROPOSAL_DIGITALOCEAN_HOSTING.md` — proposed, not-yet-built architecture changes
+## Claude Code setup
+| Item | Where | Notes |
+|---|---|---|
+| Skill `growth-review` | `.claude/skills/growth-review/` | Goals, targets, growth plans and gap analysis from our data |
+| Skill `security-audit` | `.claude/skills/security-audit/` | Not committed yet: only on machines that installed it |
+| Agents | none | No project agents are defined |
+| Lint | `vw-rca-cube/biome.json` | Biome, recommended rules |
+| Shared settings | `.claude/settings.json` | Not committed yet; nothing in the project depends on it |
+| Personal settings and hooks | `.claude/settings.local.json` | Git-ignored |
+
+## Where things are documented
+Check these before working something out again. All are in `vw-rca-cube/`.
+
+| Topic | Doc |
+|---|---|
+| Architecture | `README.md` |
+| Production deploy | `DEPLOY_VERCEL_CONVEX.md` |
+| Local and hosted dev copies | `LOCAL_DEV.md`, `HOSTING_THIRU_DEV.md` |
+| Metric definitions (awaiting sign-off) | `METRIC_DEFINITIONS.md` |
+| Cube model and rollups | `CUBE_MIGRATION.md`, `CUBE_ROLLUPS.md`, `cube/README.md` |
+| Clinic lifecycle and flags | `CLINIC_LIFECYCLE.md` |
+| Account manager logins (rep view only, limited to their reps; `engine/camGuard.ts` allows calls by name) | `CAM_LOGINS.md` |
+| FZ scores: cross-sell target rules, deploy, validation | `cube/FZ_SCORES.md` |
+| In-app tours | `USERTOUR.md` |
+| Proposed, not built | `PROPOSAL_CUBE_FIRST_REFACTOR.md`, `PROPOSAL_DIGITALOCEAN_HOSTING.md` |

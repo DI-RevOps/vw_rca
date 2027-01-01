@@ -56,6 +56,10 @@ function renderNode(node: Node, scope: Scope, key: string): ReactNode {
     return <>{(list ?? []).map((item, n) => <Fragment key={`${key}#${n}`}>{kids({ ...scope, [as]: item })}</Fragment>)}</>;
   }
 
+  // a place for one of the page's own components, passed in the view model
+  const slot = el.getAttribute("data-slot");
+  if (slot) return <Fragment key={key}>{lookup(scope, slot)}</Fragment>;
+
   const props: Record<string, any> = { key };
   let onChange: any = null;
   for (const a of Array.from(el.attributes)) {

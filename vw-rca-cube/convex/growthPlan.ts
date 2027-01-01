@@ -10,7 +10,17 @@ const PREFIX = "growth-plan:";
 export const MAX_SCENARIOS = 40;
 const MAX_NAME = 60;
 
-export type Scenario = { inp: Record<string, number | string | boolean>; solved?: boolean; period?: string; qsel?: string[]; baseline?: string };
+export type Scenario = {
+  inp: Record<string, number | string | boolean>; edits?: boolean; solved?: boolean; period?: string; qsel?: string[]; baseline?: string;
+  /** Lever sliders set by hand, and what is switched off. */
+  levers?: Record<string, Record<string, number | boolean>>;
+  /** States set by hand: full-year increase in percent. */
+  states?: Record<string, number>;
+};
+
+const NUMBER_LEVERS = ["su", "bu", "f", "u", "med"], SWITCH_LEVERS = ["on", "pon"];
+const entries = (x: unknown): Array<[string, unknown]> => (x && typeof x === "object" ? Object.entries(x) : []);
+const KEY = /^[A-Za-z0-9_]{1,40}$/;
 
 /** Keep only plain numbers, short strings and booleans from the inputs, and the page's own period / baseline names. */
 export function cleanScenario(raw: unknown): Scenario {
@@ -18,16 +28,26 @@ export function cleanScenario(raw: unknown): Scenario {
   const inp: Scenario["inp"] = {};
   const src = (r.inp && typeof r.inp === "object" ? r.inp : {}) as Record<string, unknown>;
   for (const [k, x] of Object.entries(src)) {
-    if (!/^[A-Za-z0-9_]{1,40}$/.test(k)) continue;
+    if (!KEY.test(k)) continue;
     if (typeof x === "number" && Number.isFinite(x)) inp[k] = x;
     else if (typeof x === "boolean") inp[k] = x;
     else if (typeof x === "string") inp[k] = x.slice(0, 20);
   }
   const out: Scenario = { inp };
+  if (r.edits === true) out.edits = true;
   if (typeof r.solved === "boolean") out.solved = r.solved;
   if (typeof r.period === "string" && /^[a-z0-9]{1,8}$/.test(r.period)) out.period = r.period;
   if (Array.isArray(r.qsel)) out.qsel = r.qsel.filter((q): q is string => ["q", "q2", "q3", "q4"].includes(q as string));
   if (r.baseline === "runrate" || r.baseline === "comp") out.baseline = r.baseline;
+  const levers: NonNullable<Scenario["levers"]> = {};
+  for (const [group, values] of entries(r.levers)) {
+    const want = NUMBER_LEVERS.includes(group) ? "number" : SWITCH_LEVERS.includes(group) ? "boolean" : null;
+    const kept = entries(values).filter(([k, x]) => KEY.test(k) && typeof x === want && (want !== "number" || Number.isFinite(x)));
+    if (kept.length) levers[group] = Object.fromEntries(kept) as Record<string, number | boolean>;
+  }
+  if (Object.keys(levers).length) out.levers = levers;
+  const states = entries(r.states).filter(([k, x]) => /^[A-Z]{2}$/.test(k) && typeof x === "number" && x >= 0 && x <= 200);
+  if (states.length) out.states = Object.fromEntries(states) as Record<string, number>;
   return out;
 }
 

@@ -18,6 +18,10 @@ export type PlannerState = {
   [k: string]: any;
 };
 export type Product = { key: string; name: string; base: number; value: number };
+type Sliders = Pick<PlannerState, "su" | "bu" | "f" | "u">;
+export type SavedLevers = Partial<Sliders> & { med?: PlannerState["med"]; on?: Partial<PlannerState["on"]>; pon?: Record<string, boolean> };
+/** Inputs that change the target or the calendar; after them the planner resets every slider. */
+const PLAN_KEYS = ["growth", "baseYear", "planYear", "baseRev", "asOf", "baseThrough", "annualise", "achieved", "wdShare", "slowDays", "slowFactor", "compQ", "compRest"];
 
 export interface PlannerModel {
   state: PlannerState;
@@ -28,10 +32,61 @@ export interface PlannerModel {
   syncPlan(next: Partial<PlannerState>): void;
   setInput(k: string, v: any): void;
   solveTo(pct: number): void;
+  toggle(k: "bundle" | "products" | "funnel"): void;
   compute(inp: PlanInputs, eff: { days: number; weekdays: number }, perDay: boolean, ov?: any): any;
   renderVals(): Record<string, any>;
 }
-export class PlannerModel extends (core.Component as new (props: any) => any) {}
+export class PlannerModel extends (core.Component as new (props: any) => any) {
+  /** The sliders as the solver last left them; a slider that differs was set by hand. */
+  declare solved?: string;
+
+  private sliders(): Sliders {
+    const { su, bu, f, u } = this.state;
+    return { su, bu, f, u };
+  }
+  private handSet(): Sliders | null {
+    return this.solved && this.solved !== JSON.stringify(this.sliders()) ? this.sliders() : null;
+  }
+  /** The planner alone puts every slider on one flat rate after a change of quarters or target: keep hand-set ones, else solve again. */
+  private keep(mine: Sliders | null) {
+    if (mine) this.setState(mine);
+    else this.solveTo(0.99);
+  }
+
+  /** The order values in force while solving. */
+  private solveMed?: PlannerState["med"];
+  compute(inp: PlanInputs, eff: { days: number; weekdays: number }, perDay: boolean, ov?: any): any {
+    return super.compute(inp, eff, perDay, ov && this.solveMed ? { ...ov, med: this.solveMed } : ov);
+  }
+  solveTo(pct: number) {
+    // the generated solver carries its own order values ($550 / $800 / $800): solve on the plan's measured or typed ones
+    const med = this.state.med;
+    this.solveMed = med;
+    try { super.solveTo(pct); } finally { this.solveMed = undefined; }
+    this.setState({ med });
+    this.solved = JSON.stringify(this.sliders());
+  }
+  syncPlan(next: Partial<PlannerState>) {
+    const mine = this.handSet();
+    super.syncPlan(next);
+    this.keep(mine);
+  }
+  setInput(k: string, v: any) {
+    if (!PLAN_KEYS.includes(k)) return super.setInput(k, v);
+    const mine = this.handSet();
+    super.setInput(k, v);
+    this.keep(mine);
+  }
+
+  /** What a saved scenario keeps of the levers: what is switched off, and the sliders only if set by hand, so an untouched plan follows the data. */
+  savedLevers(): SavedLevers {
+    const { med, inp } = this.state, typed = med.o1 !== inp.m1 || med.o2 !== inp.m2 || med.o3 !== inp.m3;
+    return { ...this.handSet(), ...(typed ? { med } : {}), on: this.state.on, pon: this.state.pon };
+  }
+  restoreLevers(saved: SavedLevers) {
+    this.setState(s => Object.fromEntries(Object.entries(saved).map(([k, v]) => [k, { ...s[k], ...v }])));
+  }
+}
 
 export const DEFAULTS = core.DEFAULTS as PlanInputs;
 export const PRODUCTS = core.PRODUCTS as Product[];

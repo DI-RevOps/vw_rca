@@ -31,6 +31,7 @@ import type * as gated from "../gated.js";
 import type * as growth from "../growth.js";
 import type * as gutLists from "../gutLists.js";
 import type * as growthPlan from "../growthPlan.js";
+import type * as growthStates from "../growthStates.js";
 import type * as gzLapsed from "../gzLapsed.js";
 import type * as geo from "../geo.js";
 import type * as geoKey from "../geoKey.js";
@@ -82,6 +83,7 @@ declare const fullApi: ApiFromModules<{
   growth: typeof growth;
   gutLists: typeof gutLists;
   growthPlan: typeof growthPlan;
+  growthStates: typeof growthStates;
   gzLapsed: typeof gzLapsed;
   geo: typeof geo;
   geoKey: typeof geoKey;

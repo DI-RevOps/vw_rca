@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildPlanData, familyKeyOf, planSlowDays, type FamRow } from "../analytics/growthPlan";
+import { buildPlanData, familyKeyOf, planSlowDays, planWindow, type FamRow } from "../analytics/growthPlan";
 
 test("familyKeyOf maps Cube family names to the planner's 15 keys", () => {
   const cases: Array<[string, string | null]> = [
@@ -56,4 +56,31 @@ test("planSlowDays counts weekday holidays, or null when the table does not cove
   assert.equal(planSlowDays(1999), null);
   assert.equal(planSlowDays(2027), 6); // closed weekdays only: not MLK-type days that run normally, not part-days
 
+});
+
+test("planWindow stays on the 2026 base year after the calendar rolls over", () => {
+  assert.deepEqual(planWindow("2026-12-30", "2026-12-29"), { start: "2026-01-01", end: "2026-12-29", planYear: 2027 });
+  assert.deepEqual(planWindow("2027-01-01", "2026-12-31"), { start: "2026-01-01", end: "2026-12-31", planYear: 2027 });
+  assert.deepEqual(planWindow("2027-03-15", "2027-03-14"), { start: "2026-01-01", end: "2026-12-31", planYear: 2027 });
+});
+
+test("orders with no planner family get a Non Zoomer or Tick Borne card; add-ons on a zoomer order change nothing", () => {
+  const p = buildPlanData({ start: "2026-03-02", end: "2026-03-08", planYear: 2027, days, funnel: null, fams: [
+    { fam: "Non Zoomer", n: 50, rev: 17500, bord: 0, brev: 0 },
+    { fam: "Tick Borne", n: 5, rev: 5000, bord: 0, brev: 0 },
+    { fam: "Non Zoomer, Tick Borne", n: 5, rev: 6000, bord: 0, brev: 0 },
+    { fam: "Gut Zoomer, Non Zoomer", n: 10, rev: 7000, bord: 0, brev: 0 },
+  ] });
+  const of = (k: string) => p.families.find(f => f.key === k)!;
+  assert.deepEqual(of("nonzoomer"), { key: "nonzoomer", base: 10, value: 350, share: 0 });
+  assert.deepEqual(of("tickborne"), { key: "tickborne", base: 2, value: 1100, share: 0 });
+  assert.deepEqual(of("gut"), { key: "gut", base: 2, value: 700, share: 0 });
+  assert.deepEqual(p.unmappedFamilies, []);
+});
+
+test("last year's orders per weekday by product, from the same window a year earlier", () => {
+  const last = { start: "2025-03-02", end: "2025-03-08", fams }; // Sun to Sat: 5 weekdays
+  const p = buildPlanData({ start: "2026-03-02", end: "2026-03-08", planYear: 2027, days, fams, funnel: null, last });
+  assert.deepEqual(p.lastFamilies, p.families.map(({ key, base, share }) => ({ key, base, share })));
+  assert.equal(buildPlanData({ start: "2026-03-02", end: "2026-03-08", planYear: 2027, days, fams, funnel: null }).lastFamilies, undefined);
 });
